@@ -450,17 +450,17 @@
 
     <!-- MODAL: DIRIKAN / BUKA BISNIS BARU DENGAN NAMA KUSTOM -->
     <div id="found-biz-modal" class="modal-backdrop hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div class="modal-card bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-sm p-4 shadow-2xl relative">
+      <div class="modal-card bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-sm max-h-[88vh] overflow-y-auto p-4 shadow-2xl relative">
         <div class="flex items-center justify-between pb-3 border-b border-slate-800">
           <h3 id="found-biz-modal-title" class="font-bold text-white text-sm">Dirikan Bisnis Baru</h3>
           <button onclick="game.closeFoundBizModal()" class="text-slate-400 hover:text-white text-lg">✕</button>
         </div>
 
         <div class="py-3 space-y-3 text-xs">
-          <!-- Subtype Options (For Toko & Fashion) -->
+          <!-- Subtype Options (For Toko, Restoran, Fashion & Hotel) -->
           <div id="found-biz-subtype-container" class="hidden space-y-2">
             <label class="text-slate-300 font-bold block">Pilih Skala / Jenis Usaha:</label>
-            <div id="found-biz-subtypes-list" class="space-y-1.5"></div>
+            <div id="found-biz-subtypes-list" class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5"></div>
           </div>
 
           <!-- Business Name Input -->

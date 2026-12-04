@@ -828,7 +828,7 @@ Object.assign(GameEngine.prototype, {
   },
 
   upgradeResidence() {
-    const curLevel = this.state.residenceLevel || 1;
+    const curLevel = this.state.residenceLevel || 0;
     if (typeof RESIDENCE_TIERS === 'undefined') return;
     if (curLevel >= RESIDENCE_TIERS.length) {
       this.showToast('Tempat tinggal Anda sudah mencapai level tertinggi!', 'info');
@@ -837,14 +837,19 @@ Object.assign(GameEngine.prototype, {
     const nextTier = RESIDENCE_TIERS[curLevel];
     if (this.state.cash < nextTier.price) {
       window.sound.playError();
-      this.showToast(`Uang tunai belum cukup untuk upgrade ke ${nextTier.name}! Butuh ${this.formatMoney(nextTier.price)}`, 'error');
+      const actionText = curLevel === 0 ? 'membeli' : 'upgrade ke';
+      this.showToast(`Uang tunai belum cukup untuk ${actionText} ${nextTier.name}! Butuh ${this.formatMoney(nextTier.price)}`, 'error');
       return;
     }
 
     this.state.cash -= nextTier.price;
     this.state.residenceLevel = curLevel + 1;
     window.sound.playUpgrade();
-    this.showToast(`Selamat! Tempat tinggal di-upgrade ke Level ${this.state.residenceLevel}: ${nextTier.name}!`, 'success');
+    if (curLevel === 0) {
+      this.showToast(`Selamat! Anda resmi membeli Residence Level 1: ${nextTier.name}!`, 'success');
+    } else {
+      this.showToast(`Selamat! Tempat tinggal di-upgrade ke Level ${this.state.residenceLevel}: ${nextTier.name}!`, 'success');
+    }
     this.saveGame();
     this.render();
   },
@@ -1058,6 +1063,20 @@ Object.assign(GameEngine.prototype, {
     }
     if (this.cryptoView === 'detail' && this.selectedCryptoSymbol) {
       this.renderCryptoDetail(this.selectedCryptoSymbol);
+    }
+
+    // Update performa market alpha Hedge Fund
+    if (Array.isArray(this.state.businesses)) {
+      this.state.businesses.forEach(biz => {
+        if (biz.sectorId === 'hedge_fund') {
+          const strat = (typeof HEDGE_FUND_STRATEGIES !== 'undefined'
+            ? HEDGE_FUND_STRATEGIES.find(s => s.id === (biz.strategyId || 'arbitrage'))
+            : null) || { volatility: 0.08 };
+          const swing = (Math.random() - 0.45) * strat.volatility * 2;
+          const nextAlpha = Math.max(0.55, Math.min(1.65, 1.0 + swing));
+          biz.marketAlpha = Number(nextAlpha.toFixed(2));
+        }
+      });
     }
 
     // Cek Likuidasi Posisi Komoditas Aktif (-98% margin loss)
