@@ -57,6 +57,7 @@ class GameEngine {
       commodityPositions: [], // [ { id, symbol, type: 'LONG'|'SHORT', entryPrice, margin, leverage, openedAt } ]
       properties: {}, // { [id]: count }
       luxury: [],     // [ id ]
+      residenceLevel: 0, // 0 = Belum membeli residence
       taxes: {
         business: { unpaid: 0, deadline: null, suspended: false, totalPaidLifetime: 0, totalAutoPaidLifetime: 0 },
         property: { unpaid: 0, deadline: null, suspended: false, totalPaidLifetime: 0, totalAutoPaidLifetime: 0 },
@@ -301,6 +302,27 @@ class GameEngine {
 
           window.sound.playUpgrade();
           this.showToast(`🎉 Kontrak Pasokan Strategis dengan ${partnerName} Resmi Diteken! Pendapatan pasokan ${revText} kini mengalir.`, 'success');
+        }
+
+        // 8. Perizinan & Ekspansi Anak Usaha Sekuritas Bank
+        if (biz.sectorId === 'bank' && biz.securities) {
+          if (biz.securities.foundingInProgress && now >= biz.securities.foundingInProgress.endTime) {
+            biz.securities.active = true;
+            biz.securities.level = 1;
+            biz.securities.foundingInProgress = null;
+            hasCompletedUpgrade = true;
+
+            window.sound.playUpgrade();
+            this.showToast(`🎉 Izin OJK & BEI Disetujui! Anak Usaha Sekuritas "${biz.name}" kini resmi beroperasi!`, 'success');
+          }
+          if (biz.securities.upgradeInProgress && now >= biz.securities.upgradeInProgress.endTime) {
+            biz.securities.level = biz.securities.upgradeInProgress.targetLevel || ((biz.securities.level || 1) + 1);
+            biz.securities.upgradeInProgress = null;
+            hasCompletedUpgrade = true;
+
+            window.sound.playUpgrade();
+            this.showToast(`📈 Ekspansi Anak Usaha Sekuritas "${biz.name}" selesai! Kini mencapai Level ${biz.securities.level}!`, 'success');
+          }
         }
       });
 
@@ -565,6 +587,20 @@ class GameEngine {
           biz.customerDeposits += growth;
         }
 
+        // Pertumbuhan organik dana investor eksternal (LP AUM) Hedge Fund
+        if (biz.sectorId === 'hedge_fund') {
+          if (typeof biz.investorAum !== 'number') {
+            biz.investorAum = 25000000000;
+          }
+          if (typeof biz.ownCapital !== 'number') {
+            biz.ownCapital = 15000000000;
+          }
+          const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
+          const variance = 0.92 + (Math.random() * 0.16);
+          const growth = Math.round(hourlyAumRate * hours * variance);
+          biz.investorAum += growth;
+        }
+
         // Pemeliharaan Armada Pesawat Maskapai Penerbangan
         if (biz.sectorId === 'airline' && Array.isArray(biz.planes) && biz.planes.length > 0) {
           const stats = this.getAirlineOperatingStats(biz);
@@ -657,6 +693,17 @@ class GameEngine {
           }
           biz.contractSigningInProgress = null;
         }
+        if (biz.sectorId === 'bank' && biz.securities) {
+          if (biz.securities.foundingInProgress && now >= biz.securities.foundingInProgress.endTime) {
+            biz.securities.active = true;
+            biz.securities.level = 1;
+            biz.securities.foundingInProgress = null;
+          }
+          if (biz.securities.upgradeInProgress && now >= biz.securities.upgradeInProgress.endTime) {
+            biz.securities.level = biz.securities.upgradeInProgress.targetLevel || ((biz.securities.level || 1) + 1);
+            biz.securities.upgradeInProgress = null;
+          }
+        }
       });
     }
 
@@ -698,6 +745,14 @@ class GameEngine {
             const hourlyRate = this.getBankDepositGrowthRate(biz);
             const offlineGrowth = Math.round(hourlyRate * cappedHours);
             biz.customerDeposits += offlineGrowth;
+          }
+          if (biz.sectorId === 'hedge_fund') {
+            if (typeof biz.investorAum !== 'number') {
+              biz.investorAum = 25000000000;
+            }
+            const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
+            const offlineGrowth = Math.round(hourlyAumRate * cappedHours);
+            biz.investorAum += offlineGrowth;
           }
 
           // Akumulasi pendapatan masing-masing bisnis selama offline
@@ -832,8 +887,19 @@ class GameEngine {
         // Inisialisasi customerDeposits untuk bisnis bank jika belum ada
         if (Array.isArray(this.state.businesses)) {
           this.state.businesses.forEach(biz => {
-            if (biz.sectorId === 'bank' && (biz.customerDeposits === undefined || biz.customerDeposits === null)) {
-              biz.customerDeposits = Math.max(1500000000, Math.round((biz.vault || 2000000000) * (biz.level || 1) * 1.2));
+            if (biz.sectorId === 'bank') {
+              if (biz.customerDeposits === undefined || biz.customerDeposits === null) {
+                biz.customerDeposits = Math.max(1500000000, Math.round((biz.vault || 2000000000) * (biz.level || 1) * 1.2));
+              }
+              if (!biz.securities) {
+                biz.securities = { active: false, level: 0, foundingInProgress: null, upgradeInProgress: null };
+              }
+            }
+            if (biz.sectorId === 'hedge_fund') {
+              if (typeof biz.ownCapital !== 'number') biz.ownCapital = 15000000000;
+              if (typeof biz.investorAum !== 'number') biz.investorAum = 25000000000;
+              if (!biz.strategyId) biz.strategyId = 'arbitrage';
+              if (typeof biz.marketAlpha !== 'number') biz.marketAlpha = 1.0;
             }
             if (biz.sectorId === 'airline') {
               if (!Array.isArray(biz.planes) || biz.planes.length === 0) {
@@ -915,6 +981,11 @@ class GameEngine {
         // Inisialisasi posisi komoditas jika belum ada
         if (!Array.isArray(this.state.commodityPositions)) {
           this.state.commodityPositions = [];
+        }
+
+        // Validasi kepemilikan residence (0 = belum membeli)
+        if (typeof this.state.residenceLevel !== 'number' || this.state.residenceLevel < 0) {
+          this.state.residenceLevel = 0;
         }
 
         // Validasi & inisialisasi stats pendapatan terpisah

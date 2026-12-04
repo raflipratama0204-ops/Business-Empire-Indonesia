@@ -59,6 +59,7 @@ class GameEngine {
       commodityPositions: [], // [ { id, symbol, type: 'LONG'|'SHORT', entryPrice, margin, leverage, openedAt } ]
       properties: {}, // { [id]: count }
       luxury: [],     // [ id ]
+      residenceLevel: 0, // 0 = Belum membeli residence
       taxes: {
         business: { unpaid: 0, deadline: null, suspended: false, totalPaidLifetime: 0, totalAutoPaidLifetime: 0 },
         property: { unpaid: 0, deadline: null, suspended: false, totalPaidLifetime: 0, totalAutoPaidLifetime: 0 },
@@ -303,6 +304,27 @@ class GameEngine {
 
           window.sound.playUpgrade();
           this.showToast(`🎉 Kontrak Pasokan Strategis dengan ${partnerName} Resmi Diteken! Pendapatan pasokan ${revText} kini mengalir.`, 'success');
+        }
+
+        // 8. Perizinan & Ekspansi Anak Usaha Sekuritas Bank
+        if (biz.sectorId === 'bank' && biz.securities) {
+          if (biz.securities.foundingInProgress && now >= biz.securities.foundingInProgress.endTime) {
+            biz.securities.active = true;
+            biz.securities.level = 1;
+            biz.securities.foundingInProgress = null;
+            hasCompletedUpgrade = true;
+
+            window.sound.playUpgrade();
+            this.showToast(`🎉 Izin OJK & BEI Disetujui! Anak Usaha Sekuritas "${biz.name}" kini resmi beroperasi!`, 'success');
+          }
+          if (biz.securities.upgradeInProgress && now >= biz.securities.upgradeInProgress.endTime) {
+            biz.securities.level = biz.securities.upgradeInProgress.targetLevel || ((biz.securities.level || 1) + 1);
+            biz.securities.upgradeInProgress = null;
+            hasCompletedUpgrade = true;
+
+            window.sound.playUpgrade();
+            this.showToast(`📈 Ekspansi Anak Usaha Sekuritas "${biz.name}" selesai! Kini mencapai Level ${biz.securities.level}!`, 'success');
+          }
         }
       });
 
@@ -567,6 +589,20 @@ class GameEngine {
           biz.customerDeposits += growth;
         }
 
+        // Pertumbuhan organik dana investor eksternal (LP AUM) Hedge Fund
+        if (biz.sectorId === 'hedge_fund') {
+          if (typeof biz.investorAum !== 'number') {
+            biz.investorAum = 25000000000;
+          }
+          if (typeof biz.ownCapital !== 'number') {
+            biz.ownCapital = 15000000000;
+          }
+          const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
+          const variance = 0.92 + (Math.random() * 0.16);
+          const growth = Math.round(hourlyAumRate * hours * variance);
+          biz.investorAum += growth;
+        }
+
         // Pemeliharaan Armada Pesawat Maskapai Penerbangan
         if (biz.sectorId === 'airline' && Array.isArray(biz.planes) && biz.planes.length > 0) {
           const stats = this.getAirlineOperatingStats(biz);
@@ -659,6 +695,17 @@ class GameEngine {
           }
           biz.contractSigningInProgress = null;
         }
+        if (biz.sectorId === 'bank' && biz.securities) {
+          if (biz.securities.foundingInProgress && now >= biz.securities.foundingInProgress.endTime) {
+            biz.securities.active = true;
+            biz.securities.level = 1;
+            biz.securities.foundingInProgress = null;
+          }
+          if (biz.securities.upgradeInProgress && now >= biz.securities.upgradeInProgress.endTime) {
+            biz.securities.level = biz.securities.upgradeInProgress.targetLevel || ((biz.securities.level || 1) + 1);
+            biz.securities.upgradeInProgress = null;
+          }
+        }
       });
     }
 
@@ -700,6 +747,14 @@ class GameEngine {
             const hourlyRate = this.getBankDepositGrowthRate(biz);
             const offlineGrowth = Math.round(hourlyRate * cappedHours);
             biz.customerDeposits += offlineGrowth;
+          }
+          if (biz.sectorId === 'hedge_fund') {
+            if (typeof biz.investorAum !== 'number') {
+              biz.investorAum = 25000000000;
+            }
+            const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
+            const offlineGrowth = Math.round(hourlyAumRate * cappedHours);
+            biz.investorAum += offlineGrowth;
           }
 
           // Akumulasi pendapatan masing-masing bisnis selama offline
@@ -834,8 +889,19 @@ class GameEngine {
         // Inisialisasi customerDeposits untuk bisnis bank jika belum ada
         if (Array.isArray(this.state.businesses)) {
           this.state.businesses.forEach(biz => {
-            if (biz.sectorId === 'bank' && (biz.customerDeposits === undefined || biz.customerDeposits === null)) {
-              biz.customerDeposits = Math.max(1500000000, Math.round((biz.vault || 2000000000) * (biz.level || 1) * 1.2));
+            if (biz.sectorId === 'bank') {
+              if (biz.customerDeposits === undefined || biz.customerDeposits === null) {
+                biz.customerDeposits = Math.max(1500000000, Math.round((biz.vault || 2000000000) * (biz.level || 1) * 1.2));
+              }
+              if (!biz.securities) {
+                biz.securities = { active: false, level: 0, foundingInProgress: null, upgradeInProgress: null };
+              }
+            }
+            if (biz.sectorId === 'hedge_fund') {
+              if (typeof biz.ownCapital !== 'number') biz.ownCapital = 15000000000;
+              if (typeof biz.investorAum !== 'number') biz.investorAum = 25000000000;
+              if (!biz.strategyId) biz.strategyId = 'arbitrage';
+              if (typeof biz.marketAlpha !== 'number') biz.marketAlpha = 1.0;
             }
             if (biz.sectorId === 'airline') {
               if (!Array.isArray(biz.planes) || biz.planes.length === 0) {
@@ -917,6 +983,11 @@ class GameEngine {
         // Inisialisasi posisi komoditas jika belum ada
         if (!Array.isArray(this.state.commodityPositions)) {
           this.state.commodityPositions = [];
+        }
+
+        // Validasi kepemilikan residence (0 = belum membeli)
+        if (typeof this.state.residenceLevel !== 'number' || this.state.residenceLevel < 0) {
+          this.state.residenceLevel = 0;
         }
 
         // Validasi & inisialisasi stats pendapatan terpisah
@@ -1139,11 +1210,7 @@ Object.assign(GameEngine.prototype, {
     }
 
     // Stocks
-    for (const [sym, st] of Object.entries(this.state.stocks)) {
-      if (st.shares > 0 && this.stockPrices[sym]) {
-        nw += st.shares * this.stockPrices[sym];
-      }
-    }
+    nw += this.getTotalStockPortfolioValue();
 
     // Crypto
     for (const [sym, cr] of Object.entries(this.state.crypto)) {
@@ -1174,9 +1241,9 @@ Object.assign(GameEngine.prototype, {
       }
     }
 
-    // Residence (Tempat Tinggal Mewah)
-    const resLevel = this.state.residenceLevel || 1;
-    if (typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[resLevel - 1]) {
+    // Residence (Tempat Tinggal Mewah) - hanya dihitung jika sudah dibeli (level >= 1)
+    const resLevel = this.state.residenceLevel || 0;
+    if (resLevel > 0 && typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[resLevel - 1]) {
       nw += RESIDENCE_TIERS[resLevel - 1].price || 0;
     }
 
@@ -1234,8 +1301,22 @@ Object.assign(GameEngine.prototype, {
       val += (biz.warehouseCapacity || 2) * 250000000;
     }
 
-    if (sector.isBank && biz.vault) {
-      val += biz.vault;
+    if (sector.isBank) {
+      if (biz.vault) val += biz.vault;
+      if (biz.securities && biz.securities.active && typeof BANK_SECURITIES_CONFIG !== 'undefined') {
+        let secVal = BANK_SECURITIES_CONFIG.FOUNDING_COST;
+        const secLvl = biz.securities.level || 1;
+        BANK_SECURITIES_CONFIG.STAGES.forEach(st => {
+          if (st.level <= secLvl && st.upgradeCost) secVal += st.upgradeCost * 0.9;
+        });
+        val += secVal;
+      }
+    }
+
+    if (sector.isHedgeFund || biz.sectorId === 'hedge_fund') {
+      const ownCap = typeof biz.ownCapital === 'number' ? biz.ownCapital : 15000000000;
+      const invAum = typeof biz.investorAum === 'number' ? biz.investorAum : 25000000000;
+      val += ownCap + Math.round(invAum * 0.15);
     }
 
     if ((sector.isTech || biz.sectorId === 'tech') && biz.workstations) {
@@ -1576,6 +1657,12 @@ Object.assign(GameEngine.prototype, {
       return Math.round(sub.revenue * Math.pow(1.25, biz.level - 1));
     }
 
+    // 1b. Bisnis Restoran & Kuliner (Keluarga, Bistro, Restoran Mewah)
+    if (biz.sectorId === 'restaurant') {
+      const sub = sector.subtypes.find(st => st.id === biz.subTypeId) || sector.subtypes[0];
+      return Math.round(sub.revenue * Math.pow(1.35, biz.level - 1));
+    }
+
     // 2. Taksi & Ojol (Dihitung dari armada kendaraan aktif)
     if (sector.isFleet) {
       let fleetRev = 0;
@@ -1629,14 +1716,19 @@ Object.assign(GameEngine.prototype, {
       return rev;
     }
 
-    // 5. Bank Komersial
+    // 5. Bank Komersial (+ Anak Usaha Sekuritas jika aktif)
     if (sector.isBank) {
-      return this.calculateBankProfit(biz);
+      return this.calculateBankProfit(biz) + this.calculateBankSecuritiesRevenue(biz);
     }
 
     // 6. Studio Game & Software House (Beban Rutin Gaji Karyawan)
     if (sector.isTech || biz.sectorId === 'tech') {
       return -this.getTechHourlySalaries(biz);
+    }
+
+    // 6b. Perusahaan Hedge Fund Global
+    if (sector.isHedgeFund || biz.sectorId === 'hedge_fund') {
+      return this.calculateHedgeFundProfit(biz).totalProfit;
     }
 
     // 7. Maskapai Penerbangan Komersial (Rute Antarnegara & Armada Pesawat)
@@ -1673,6 +1765,67 @@ Object.assign(GameEngine.prototype, {
     const depositExpense = customerDeposits * (depRate / 100) / 12;
 
     return Math.round(creditIncome - depositExpense);
+  },
+
+  getTotalStockPortfolioValue() {
+    let total = 0;
+    if (!this.state || !this.state.stocks) return 0;
+    for (const [sym, st] of Object.entries(this.state.stocks)) {
+      if (st && st.shares > 0 && this.stockPrices && this.stockPrices[sym]) {
+        total += st.shares * this.stockPrices[sym];
+      }
+    }
+    return Math.round(total);
+  },
+
+  calculateBankSecuritiesBreakdown(bankState) {
+    if (!bankState || !bankState.securities || !bankState.securities.active || typeof BANK_SECURITIES_CONFIG === 'undefined') {
+      return { baseFee: 0, dpkFee: 0, stockFee: 0, total: 0, stage: null };
+    }
+    const secLvl = bankState.securities.level || 1;
+    const stage = BANK_SECURITIES_CONFIG.STAGES.find(s => s.level === secLvl) || BANK_SECURITIES_CONFIG.STAGES[0];
+    const custDep = this.getBankCustomerDeposits(bankState);
+    const stockVal = this.getTotalStockPortfolioValue();
+
+    const baseFee = stage.baseRevenue || 0;
+    const dpkFee = Math.round(custDep * (stage.dpkRate || 0));
+    const stockFee = Math.round(stockVal * (stage.stockRate || 0));
+    const total = baseFee + dpkFee + stockFee;
+    return { baseFee, dpkFee, stockFee, total, stage };
+  },
+
+  calculateBankSecuritiesRevenue(bankState) {
+    return this.calculateBankSecuritiesBreakdown(bankState).total;
+  },
+
+  calculateHedgeFundProfit(biz) {
+    const ownCapital = typeof biz.ownCapital === 'number' ? biz.ownCapital : 15000000000;
+    const investorAum = typeof biz.investorAum === 'number' ? biz.investorAum : 25000000000;
+    const totalAum = ownCapital + investorAum;
+    const strategies = typeof HEDGE_FUND_STRATEGIES !== 'undefined' ? HEDGE_FUND_STRATEGIES : [];
+    const strategy = strategies.find(s => s.id === (biz.strategyId || 'arbitrage')) || strategies[0] || {
+      id: 'arbitrage', name: 'Market Neutral', mgmtFeeHourly: 0.0035, perfYield: 0.020, ownYield: 0.028, volatility: 0.08
+    };
+    const alpha = typeof biz.marketAlpha === 'number' ? biz.marketAlpha : 1.0;
+    const levelScale = 1 + ((biz.level || 1) - 1) * 0.12;
+
+    const mgmtFee = Math.round(investorAum * strategy.mgmtFeeHourly);
+    const grossLpGain = investorAum * strategy.perfYield * alpha * levelScale;
+    const perfFee = Math.max(0, Math.round(grossLpGain * 0.20));
+    const ownReturn = Math.round(ownCapital * strategy.ownYield * alpha * levelScale);
+    const totalProfit = mgmtFee + perfFee + ownReturn;
+
+    return {
+      mgmtFee,
+      perfFee,
+      ownReturn,
+      totalProfit,
+      totalAum,
+      ownCapital,
+      investorAum,
+      strategy,
+      alpha
+    };
   }
 });
 
@@ -2249,6 +2402,14 @@ Object.assign(GameEngine.prototype, {
       if (sub) {
         document.getElementById('found-biz-name-input').value = `${sub.name}`;
       }
+      const list = document.getElementById('found-biz-subtypes-list');
+      if (list) {
+        list.querySelectorAll('label').forEach(lbl => {
+          const radio = lbl.querySelector('input[type="radio"]');
+          const isChecked = radio && radio.value === subId;
+          lbl.className = `flex items-center justify-between p-2.5 rounded-xl border ${isChecked ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 bg-slate-950'} cursor-pointer transition`;
+        });
+      }
     }
   },
 
@@ -2273,7 +2434,7 @@ Object.assign(GameEngine.prototype, {
     document.getElementById('found-biz-cost-display').innerText = this.formatMoney(cost);
     document.getElementById('found-biz-rev-display').innerText = sector.isFleet
       ? 'Tergantung Pembelian Armada'
-      : (sector.isBank ? 'Bunga Dinamis' : (sector.isTech ? 'Honor Proyek & Beban Gaji' : (sector.isAirline ? 'Tergantung Rute & Armada' : (sector.isOil ? 'Kontrak Pasokan Migas' : (sector.isMining ? 'Kontrak Suplai Mineral' : `+${this.formatMoney(rev)}/jam`)))));
+      : (sector.isBank ? 'Bunga Dinamis' : (sector.isTech ? 'Honor Proyek & Beban Gaji' : (sector.isHedgeFund ? 'Fee & Alpha AUM Dinamis' : (sector.isAirline ? 'Tergantung Rute & Armada' : (sector.isOil ? 'Kontrak Pasokan Migas' : (sector.isMining ? 'Kontrak Suplai Mineral' : `+${this.formatMoney(rev)}/jam`))))));
   },
 
   closeFoundBizModal() {
@@ -2328,6 +2489,11 @@ Object.assign(GameEngine.prototype, {
       customerDeposits: sector.isBank ? (sector.initialCustomerDeposits || 1500000000) : 0,
       depositRate: sector.isBank ? (sector.depositRate || 5.0) : 0,
       creditRate: sector.isBank ? (sector.creditRate || 11.5) : 0,
+      securities: sector.isBank ? { active: false, level: 0, foundingInProgress: null, upgradeInProgress: null } : undefined,
+      ownCapital: sector.isHedgeFund ? (sector.initialOwnCapital || 15000000000) : 0,
+      investorAum: sector.isHedgeFund ? (sector.initialInvestorAum || 25000000000) : 0,
+      strategyId: sector.isHedgeFund ? 'arbitrage' : undefined,
+      marketAlpha: sector.isHedgeFund ? 1.0 : undefined,
       workstations: sector.isTech ? 15 : 0,
       employees: sector.isTech ? { dev: 4, lead: 1, designer: 4, tester: 2 } : null,
       activeProject: null,
@@ -2452,18 +2618,21 @@ Object.assign(GameEngine.prototype, {
 
   getBankDepositGrowthRate(biz) {
     const lvl = biz.level || 1;
-    const depRate = biz.depositRate || 5.0; // Benchmark suku bunga simpanan perbankan ~4.0%
-    const rateMultiplier = Math.max(0.2, Math.min(2.5, depRate / 4.0));
+    const depRate = biz.depositRate || 5.0; // Benchmark suku bunga simpanan perbankan ~3.5%
+    const rateMultiplier = Math.max(0.3, Math.min(3.0, depRate / 3.5));
     const baseGrowthByLevel = {
-      1: 85000000,       // ~Rp 85 Juta / jam
-      2: 280000000,      // ~Rp 280 Juta / jam
-      3: 950000000,      // ~Rp 950 Juta / jam
-      4: 3200000000,     // ~Rp 3.2 Miliar / jam
-      5: 9500000000,     // ~Rp 9.5 Miliar / jam
-      6: 28000000000     // ~Rp 28 Miliar / jam
+      1: 600000000,       // ~Rp 600 Juta / jam dasar
+      2: 2000000000,      // ~Rp 2 Miliar / jam dasar
+      3: 6500000000,      // ~Rp 6,5 Miliar / jam dasar
+      4: 20000000000,     // ~Rp 20 Miliar / jam dasar
+      5: 60000000000,     // ~Rp 60 Miliar / jam dasar
+      6: 180000000000     // ~Rp 180 Miliar / jam dasar
     };
-    const baseGrowth = baseGrowthByLevel[lvl] || Math.round(28000000000 * Math.pow(2.2, lvl - 6));
-    return Math.round(baseGrowth * rateMultiplier);
+    const baseGrowth = baseGrowthByLevel[lvl] || Math.round(180000000000 * Math.pow(2.4, lvl - 6));
+    const secSynergy = (biz.securities && biz.securities.active)
+      ? (1 + ((typeof BANK_SECURITIES_CONFIG !== 'undefined' && BANK_SECURITIES_CONFIG.DPK_GROWTH_SYNERGY_BONUS) || 0.25))
+      : 1;
+    return Math.round(baseGrowth * rateMultiplier * secSynergy);
   },
 
   getBankRequiredCustomerDeposits(level) {
@@ -2476,6 +2645,61 @@ Object.assign(GameEngine.prototype, {
       6: 2000000000000  // Level 6 -> 7: Butuh Rp 2 Triliun DPK Nasabah
     };
     return requirements[level] || Math.round(2000000000000 * Math.pow(2.5, level - 6));
+  },
+
+  getBankSecuritiesStatus(biz) {
+    const cfg = typeof BANK_SECURITIES_CONFIG !== 'undefined' ? BANK_SECURITIES_CONFIG : {
+      REQUIRED_DPK: 100000000000,
+      REQUIRED_STOCK_VALUE: 25000000000,
+      FOUNDING_COST: 10000000000,
+      LICENSING_DURATION_SEC: 45,
+      STAGES: []
+    };
+    if (!biz.securities) {
+      biz.securities = { active: false, level: 0, foundingInProgress: null, upgradeInProgress: null };
+    }
+    const custDep = this.getBankCustomerDeposits(biz);
+    const stockVal = this.getTotalStockPortfolioValue();
+    const dpkMet = custDep >= cfg.REQUIRED_DPK;
+    const stockMet = stockVal >= cfg.REQUIRED_STOCK_VALUE;
+    const isActive = !!biz.securities.active;
+    const secLevel = isActive ? (biz.securities.level || 1) : 0;
+    const stage = isActive ? (cfg.STAGES.find(s => s.level === secLevel) || cfg.STAGES[0]) : null;
+    const nextStage = isActive ? (cfg.STAGES.find(s => s.level === secLevel + 1) || null) : cfg.STAGES[0];
+    return {
+      cfg,
+      isActive,
+      isLicensing: !!biz.securities.foundingInProgress,
+      isUpgrading: !!biz.securities.upgradeInProgress,
+      secLevel,
+      stage,
+      nextStage,
+      custDep,
+      stockVal,
+      reqDpk: cfg.REQUIRED_DPK,
+      reqStock: cfg.REQUIRED_STOCK_VALUE,
+      foundingCost: cfg.FOUNDING_COST,
+      dpkMet,
+      stockMet,
+      canOpen: !isActive && !biz.securities.foundingInProgress && dpkMet && stockMet
+    };
+  },
+
+  getHedgeFundAumGrowthRate(biz) {
+    const lvl = biz.level || 1;
+    const levels = typeof HEDGE_FUND_LEVELS !== 'undefined' ? HEDGE_FUND_LEVELS : [];
+    const tier = levels.find(t => t.level === lvl);
+    const baseGrowth = tier ? tier.baseAumGrowth : Math.round(550000000000 * Math.pow(2.3, lvl - 6));
+    const strategies = typeof HEDGE_FUND_STRATEGIES !== 'undefined' ? HEDGE_FUND_STRATEGIES : [];
+    const strat = strategies.find(s => s.id === (biz.strategyId || 'arbitrage')) || { aumGrowthMult: 1.0 };
+    return Math.round(baseGrowth * (strat.aumGrowthMult || 1.0));
+  },
+
+  getHedgeFundRequiredAum(level) {
+    const levels = typeof HEDGE_FUND_LEVELS !== 'undefined' ? HEDGE_FUND_LEVELS : [];
+    const tier = levels.find(t => t.level === level);
+    if (tier) return tier.requiredNextAum;
+    return Math.round(10000000000000 * Math.pow(2.5, level - 6));
   },
 
   getGarageUpgradeDuration(biz) {
@@ -2531,6 +2755,18 @@ Object.assign(GameEngine.prototype, {
         window.sound.playError();
         const growthRate = this.getBankDepositGrowthRate(biz);
         this.showToast(`⚠️ Syarat ekspansi bank belum terpenuhi! Bank Anda membutuhkan dana simpanan nasabah minimal ${this.formatMoney(requiredDeposits)} (Saat ini: ${this.formatMoney(currentDeposits)}). Simpanan nasabah bertambah otomatis +${this.formatCompact(growthRate)}/jam. Naikkan suku bunga simpanan agar lebih cepat!`, 'error');
+        return;
+      }
+    }
+
+    // Khusus Bisnis Hedge Fund: Syarat Total AUM Kelolaan
+    if (biz.sectorId === 'hedge_fund') {
+      const totalAum = (biz.ownCapital || 0) + (biz.investorAum || 0);
+      const reqAum = this.getHedgeFundRequiredAum(biz.level);
+      if (totalAum < reqAum) {
+        window.sound.playError();
+        const aumGrowth = this.getHedgeFundAumGrowthRate(biz);
+        this.showToast(`⚠️ Syarat ekspansi Hedge Fund belum terpenuhi! Total AUM harus mencapai ${this.formatMoney(reqAum)} (Saat ini: ${this.formatMoney(totalAum)}). Dana investor bertambah +${this.formatCompact(aumGrowth)}/jam atau setor modal sendiri!`, 'error');
         return;
       }
     }
@@ -2914,7 +3150,7 @@ Object.assign(GameEngine.prototype, {
     depVal.innerText = `${(b.depositRate || 5.0).toFixed(1)}%`;
     credVal.innerText = `${(b.creditRate || 11.5).toFixed(1)}%`;
 
-    const profit = this.calculateBankProfit(b);
+    const profit = this.calculateBankProfit(b) + this.calculateBankSecuritiesRevenue(b);
     const profitEl = document.getElementById('bank-projected-profit');
     profitEl.innerText = `${profit >= 0 ? '+' : ''}${this.formatMoney(profit)}/jam`;
     profitEl.className = `text-sm font-bold ${profit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
@@ -2927,6 +3163,153 @@ Object.assign(GameEngine.prototype, {
     if (modal) modal.classList.add('hidden');
     this.saveGame();
     this.render();
+  },
+
+  // === FITUR ANAK USAHA SEKURITAS BANK ===
+
+  openBankSecurities(instanceId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'bank') return;
+
+    const status = this.getBankSecuritiesStatus(biz);
+    if (status.isActive) {
+      this.showToast('Anak usaha sekuritas sudah aktif beroperasi!', 'info');
+      return;
+    }
+    if (status.isLicensing) {
+      const remSec = Math.max(0, Math.ceil((biz.securities.foundingInProgress.endTime - Date.now()) / 1000));
+      this.showToast(`Izin pendirian sekuritas sedang diproses OJK & BEI! Tersisa ${this.formatDuration(remSec)}.`, 'warning');
+      return;
+    }
+    if (!status.dpkMet) {
+      window.sound.playError();
+      this.showToast(`⚠️ DPK Bank belum mencukupi! Minimal ${this.formatCompact(status.reqDpk)} (Saat ini: ${this.formatCompact(status.custDep)}).`, 'error');
+      return;
+    }
+    if (!status.stockMet) {
+      window.sound.playError();
+      this.showToast(`⚠️ Nilai portofolio saham Anda belum mencukupi! Minimal ${this.formatCompact(status.reqStock)} (Saat ini: ${this.formatCompact(status.stockVal)}). Beli saham di menu Investasi!`, 'error');
+      return;
+    }
+    if (this.state.cash < status.foundingCost) {
+      window.sound.playError();
+      this.showToast(`Kas tunai tidak cukup untuk modal disetor pendirian sekuritas (${this.formatCompact(status.foundingCost)})!`, 'error');
+      return;
+    }
+
+    const durSec = status.cfg.LICENSING_DURATION_SEC || 45;
+    const now = Date.now();
+    this.state.cash -= status.foundingCost;
+    biz.securities.foundingInProgress = {
+      startTime: now,
+      endTime: now + durSec * 1000
+    };
+
+    window.sound.playUpgrade();
+    this.showToast(`📊 Pengajuan izin Anak Usaha Sekuritas ke OJK & BEI dimulai! Estimasi selesai: ${this.formatDuration(durSec)}.`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  upgradeBankSecurities(instanceId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'bank') return;
+
+    const status = this.getBankSecuritiesStatus(biz);
+    if (!status.isActive || !status.nextStage) {
+      this.showToast('Anak usaha sekuritas telah mencapai tingkat institusional tertinggi!', 'info');
+      return;
+    }
+    if (status.isUpgrading) {
+      const remSec = Math.max(0, Math.ceil((biz.securities.upgradeInProgress.endTime - Date.now()) / 1000));
+      this.showToast(`Ekspansi sekuritas sedang berlangsung! Tersisa ${this.formatDuration(remSec)}.`, 'warning');
+      return;
+    }
+    if (this.state.cash < status.nextStage.upgradeCost) {
+      window.sound.playError();
+      this.showToast(`Kas tunai tidak cukup untuk ekspansi sekuritas! Butuh ${this.formatCompact(status.nextStage.upgradeCost)}.`, 'error');
+      return;
+    }
+
+    const durSec = status.nextStage.upgradeDuration || 60;
+    const now = Date.now();
+    this.state.cash -= status.nextStage.upgradeCost;
+    biz.securities.upgradeInProgress = {
+      targetLevel: status.nextStage.level,
+      startTime: now,
+      endTime: now + durSec * 1000
+    };
+
+    window.sound.playUpgrade();
+    this.showToast(`📈 Ekspansi Anak Usaha Sekuritas ke Level ${status.nextStage.level} dimulai! Estimasi: ${this.formatDuration(durSec)}.`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  // === FITUR PERUSAHAAN HEDGE FUND GLOBAL ===
+
+  setHedgeFundStrategy(instanceId, strategyId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'hedge_fund') return;
+    if (typeof HEDGE_FUND_STRATEGIES === 'undefined') return;
+
+    const strat = HEDGE_FUND_STRATEGIES.find(s => s.id === strategyId);
+    if (!strat) return;
+
+    if ((biz.level || 1) < strat.minLevel) {
+      window.sound.playError();
+      this.showToast(`Strategi "${strat.name}" membutuhkan Hedge Fund Level ${strat.minLevel}!`, 'error');
+      return;
+    }
+
+    biz.strategyId = strat.id;
+    const swing = (Math.random() - 0.45) * strat.volatility * 1.4;
+    biz.marketAlpha = Number(Math.max(0.70, Math.min(1.50, 1.0 + swing)).toFixed(2));
+
+    window.sound.playClick();
+    this.showToast(`${strat.icon} Strategi Hedge Fund diubah ke "${strat.name}"!`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  addHedgeFundCapital(instanceId, amount) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'hedge_fund') return;
+    if (this.state.cash < amount) {
+      window.sound.playError();
+      this.showToast(`Uang tunai tidak cukup untuk setor modal (${this.formatCompact(amount)})!`, 'error');
+      return;
+    }
+
+    this.state.cash -= amount;
+    biz.ownCapital = (biz.ownCapital || 0) + amount;
+    window.sound.playCash();
+    this.showToast(`Berhasil menyetor modal sendiri +${this.formatCompact(amount)} ke Hedge Fund!`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  withdrawHedgeFundCapital(instanceId, amount) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'hedge_fund') return;
+    const curOwn = biz.ownCapital || 0;
+    if (curOwn < amount) {
+      window.sound.playError();
+      this.showToast('Modal sendiri (GP Capital) di Hedge Fund tidak mencukupi!', 'error');
+      return;
+    }
+
+    biz.ownCapital = curOwn - amount;
+    this.state.cash += amount;
+    window.sound.playCash();
+    this.showToast(`Berhasil menarik modal ${this.formatCompact(amount)} ke kas tunai!`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
   },
 
   // === FITUR STUDIO GAME & SOFTWARE HOUSE ===
@@ -4529,7 +4912,7 @@ Object.assign(GameEngine.prototype, {
   },
 
   upgradeResidence() {
-    const curLevel = this.state.residenceLevel || 1;
+    const curLevel = this.state.residenceLevel || 0;
     if (typeof RESIDENCE_TIERS === 'undefined') return;
     if (curLevel >= RESIDENCE_TIERS.length) {
       this.showToast('Tempat tinggal Anda sudah mencapai level tertinggi!', 'info');
@@ -4538,14 +4921,19 @@ Object.assign(GameEngine.prototype, {
     const nextTier = RESIDENCE_TIERS[curLevel];
     if (this.state.cash < nextTier.price) {
       window.sound.playError();
-      this.showToast(`Uang tunai belum cukup untuk upgrade ke ${nextTier.name}! Butuh ${this.formatMoney(nextTier.price)}`, 'error');
+      const actionText = curLevel === 0 ? 'membeli' : 'upgrade ke';
+      this.showToast(`Uang tunai belum cukup untuk ${actionText} ${nextTier.name}! Butuh ${this.formatMoney(nextTier.price)}`, 'error');
       return;
     }
 
     this.state.cash -= nextTier.price;
     this.state.residenceLevel = curLevel + 1;
     window.sound.playUpgrade();
-    this.showToast(`Selamat! Tempat tinggal di-upgrade ke Level ${this.state.residenceLevel}: ${nextTier.name}!`, 'success');
+    if (curLevel === 0) {
+      this.showToast(`Selamat! Anda resmi membeli Residence Level 1: ${nextTier.name}!`, 'success');
+    } else {
+      this.showToast(`Selamat! Tempat tinggal di-upgrade ke Level ${this.state.residenceLevel}: ${nextTier.name}!`, 'success');
+    }
     this.saveGame();
     this.render();
   },
@@ -4759,6 +5147,20 @@ Object.assign(GameEngine.prototype, {
     }
     if (this.cryptoView === 'detail' && this.selectedCryptoSymbol) {
       this.renderCryptoDetail(this.selectedCryptoSymbol);
+    }
+
+    // Update performa market alpha Hedge Fund
+    if (Array.isArray(this.state.businesses)) {
+      this.state.businesses.forEach(biz => {
+        if (biz.sectorId === 'hedge_fund') {
+          const strat = (typeof HEDGE_FUND_STRATEGIES !== 'undefined'
+            ? HEDGE_FUND_STRATEGIES.find(s => s.id === (biz.strategyId || 'arbitrage'))
+            : null) || { volatility: 0.08 };
+          const swing = (Math.random() - 0.45) * strat.volatility * 2;
+          const nextAlpha = Math.max(0.55, Math.min(1.65, 1.0 + swing));
+          biz.marketAlpha = Number(nextAlpha.toFixed(2));
+        }
+      });
     }
 
     // Cek Likuidasi Posisi Komoditas Aktif (-98% margin loss)
@@ -5675,7 +6077,14 @@ Object.assign(GameEngine.prototype, {
       } else if (sector.isBank) {
         const custDep = this.getBankCustomerDeposits(biz);
         const growthRate = this.getBankDepositGrowthRate(biz);
-        statusInfo = `Brankas: ${this.formatCompact(biz.vault || 0)} • DPK: ${this.formatCompact(custDep)} (+${this.formatCompact(growthRate)}/j)`;
+        const secTag = biz.securities?.active ? ` • 📊 Sekuritas Lvl ${biz.securities.level || 1}` : '';
+        statusInfo = `Brankas: ${this.formatCompact(biz.vault || 0)} • DPK: ${this.formatCompact(custDep)} (+${this.formatCompact(growthRate)}/j)${secTag}`;
+      } else if (sector.isHedgeFund || biz.sectorId === 'hedge_fund') {
+        const hf = this.calculateHedgeFundProfit(biz);
+        statusInfo = `${hf.strategy.icon} AUM: ${this.formatCompact(hf.totalAum)} • Level ${biz.level}`;
+      } else if (biz.sectorId === 'restaurant') {
+        const sub = sector.subtypes.find(st => st.id === biz.subTypeId) || sector.subtypes[0];
+        statusInfo = `${sub.icon || '🍽️'} ${sub.name} • Level ${biz.level}`;
       } else if (biz.sectorId === 'fashion') {
         const stage = FASHION_STAGES[Math.min(biz.level, FASHION_STAGES.length) - 1];
         statusInfo = `Tahap: ${stage.title}`;
@@ -5690,11 +6099,18 @@ Object.assign(GameEngine.prototype, {
 
       const upCost = this.getBusinessUpgradeCost(biz);
       const isBank = biz.sectorId === 'bank';
+      const isHedgeFund = biz.sectorId === 'hedge_fund';
       let bankReqMet = true;
       if (isBank) {
         const custDep = this.getBankCustomerDeposits(biz);
         const reqDep = this.getBankRequiredCustomerDeposits(biz.level);
         bankReqMet = custDep >= reqDep;
+      }
+      let hfReqMet = true;
+      if (isHedgeFund) {
+        const totalAum = (biz.ownCapital || 0) + (biz.investorAum || 0);
+        const reqAum = this.getHedgeFundRequiredAum(biz.level);
+        hfReqMet = totalAum >= reqAum;
       }
 
       html += `
@@ -5783,6 +6199,26 @@ Object.assign(GameEngine.prototype, {
               </div>
             </div>
           ` : ''}
+
+          ${isBank && biz.securities && (biz.securities.foundingInProgress || biz.securities.upgradeInProgress) ? (() => {
+            const prog = biz.securities.foundingInProgress || biz.securities.upgradeInProgress;
+            const label = biz.securities.foundingInProgress
+              ? 'Perizinan Anak Usaha Sekuritas (OJK)'
+              : `Ekspansi Sekuritas ke Lvl ${prog.targetLevel}`;
+            return `
+              <div class="px-3 pt-2">
+                <div class="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between text-[11px] mb-1">
+                  <span class="text-indigo-300 font-bold flex items-center gap-1">
+                    <span class="upgrade-pulsing-badge">📊</span> ${label}
+                  </span>
+                  <span class="font-mono font-bold text-indigo-400" data-biz-timer="${prog.endTime}">...</span>
+                </div>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div class="h-full bg-indigo-400 progress-striped rounded-full" data-biz-progress data-biz-start="${prog.startTime}" data-biz-end="${prog.endTime}"></div>
+                </div>
+              </div>
+            `;
+          })() : ''}
 
           ${biz.garageUpgradeInProgress ? `
             <div class="px-3 pt-2">
@@ -5904,11 +6340,11 @@ Object.assign(GameEngine.prototype, {
               </button>
             ` : `
               <button onclick="game.upgradeBusinessLevel('${biz.instanceId}')" class="btn-press px-3.5 py-2 rounded-xl ${
-                isBank && !bankReqMet
+                (isBank && !bankReqMet) || (isHedgeFund && !hfReqMet)
                   ? 'bg-slate-900 hover:bg-slate-800 text-amber-400 border border-amber-500/40'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
               } font-bold text-xs flex items-center gap-1 shadow-sm">
-                <span>${isBank && !bankReqMet ? '🔒 ' : ''}Upgrade (${this.formatCompact(upCost)})</span>
+                <span>${(isBank && !bankReqMet) || (isHedgeFund && !hfReqMet) ? '🔒 ' : ''}Upgrade (${this.formatCompact(upCost)})</span>
               </button>
             `)))}
           </div>
@@ -6785,8 +7221,12 @@ Object.assign(GameEngine.prototype, {
       `;
     }
 
-    // DETAIL: BANK
+    // DETAIL: BANK & ANAK USAHA SEKURITAS
     else if (sector.isBank) {
+      if (!['bank_ops', 'securities'].includes(this.detailSubTab)) {
+        this.detailSubTab = 'bank_ops';
+      }
+
       const custDep = this.getBankCustomerDeposits(biz);
       const reqDep = this.getBankRequiredCustomerDeposits(biz.level);
       const growthRate = this.getBankDepositGrowthRate(biz);
@@ -6797,44 +7237,49 @@ Object.assign(GameEngine.prototype, {
       const isUpgrading = !!biz.upgradeInProgress;
       const canAfford = this.state.cash >= upgradeCost;
 
-      let upgradeActionHtml = '';
-      if (isUpgrading) {
-        const remSec = Math.max(0, Math.ceil((biz.upgradeEndTime - Date.now()) / 1000));
-        const startTime = biz.upgradeStartTime || Date.now();
-        const endTime = biz.upgradeEndTime || (Date.now() + 1000);
-        const progress = Math.min(100, Math.max(0, ((Date.now() - startTime) / (endTime - startTime)) * 100));
+      const bankProfit = this.calculateBankProfit(biz);
+      const secStatus = this.getBankSecuritiesStatus(biz);
+      const secBreakdown = this.calculateBankSecuritiesBreakdown(biz);
 
-        upgradeActionHtml = `
-          <div class="p-3.5 rounded-xl bg-slate-900/90 border border-blue-500/40 space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-bold text-blue-300 flex items-center gap-1.5">
-                <span class="upgrade-pulsing-badge">🏗️</span>
-                Ekspansi Akreditasi Level ${biz.upgradeTargetLevel} Sedang Berjalan
-              </span>
-              <span data-biz-timer="${biz.upgradeEndTime}" class="font-mono font-bold text-blue-400">
-                ${this.formatDuration(remSec)}
-              </span>
-            </div>
-            <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
-              <div data-biz-progress data-biz-start="${startTime}" data-biz-end="${endTime}" class="h-full bg-blue-400 progress-striped" style="width: ${progress}%"></div>
-            </div>
-            <div class="text-[11px] text-slate-400 text-center">Otoritas jasa keuangan & arsitek sedang meninjau gedung kantor cabang baru...</div>
-          </div>
-        `;
-      } else {
-        upgradeActionHtml = `
-          <button onclick="game.upgradeBusinessLevel('${biz.instanceId}')" class="btn-press w-full py-2.5 rounded-xl font-black text-xs transition ${
-            canAfford && isReqMet
-              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20'
-              : 'bg-slate-800 text-slate-400 border border-slate-700'
-          }">
-            ${!isReqMet ? `🔒 Butuh DPK ${this.formatCompact(reqDep)} • ` : ''}Tingkatkan Bank ke Level ${biz.level + 1} (${this.formatCompact(upgradeCost)}) • ⏱️ ${this.formatDuration(durationSec)}
-          </button>
-        `;
-      }
+      let bankTabContent = '';
+      if (this.detailSubTab === 'bank_ops') {
+        let upgradeActionHtml = '';
+        if (isUpgrading) {
+          const remSec = Math.max(0, Math.ceil((biz.upgradeEndTime - Date.now()) / 1000));
+          const startTime = biz.upgradeStartTime || Date.now();
+          const endTime = biz.upgradeEndTime || (Date.now() + 1000);
+          const progress = Math.min(100, Math.max(0, ((Date.now() - startTime) / (endTime - startTime)) * 100));
 
-      specificSectionHtml = `
-        <div class="space-y-3">
+          upgradeActionHtml = `
+            <div class="p-3.5 rounded-xl bg-slate-900/90 border border-blue-500/40 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-bold text-blue-300 flex items-center gap-1.5">
+                  <span class="upgrade-pulsing-badge">🏗️</span>
+                  Ekspansi Akreditasi Level ${biz.upgradeTargetLevel} Sedang Berjalan
+                </span>
+                <span data-biz-timer="${biz.upgradeEndTime}" class="font-mono font-bold text-blue-400">
+                  ${this.formatDuration(remSec)}
+                </span>
+              </div>
+              <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+                <div data-biz-progress data-biz-start="${startTime}" data-biz-end="${endTime}" class="h-full bg-blue-400 progress-striped" style="width: ${progress}%"></div>
+              </div>
+              <div class="text-[11px] text-slate-400 text-center">Otoritas jasa keuangan & arsitek sedang meninjau gedung kantor cabang baru...</div>
+            </div>
+          `;
+        } else {
+          upgradeActionHtml = `
+            <button onclick="game.upgradeBusinessLevel('${biz.instanceId}')" class="btn-press w-full py-2.5 rounded-xl font-black text-xs transition ${
+              canAfford && isReqMet
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20'
+                : 'bg-slate-800 text-slate-400 border border-slate-700'
+            }">
+              ${!isReqMet ? `🔒 Butuh DPK ${this.formatCompact(reqDep)} • ` : ''}Tingkatkan Bank ke Level ${biz.level + 1} (${this.formatCompact(upgradeCost)}) • ⏱️ ${this.formatDuration(durationSec)}
+            </button>
+          `;
+        }
+
+        bankTabContent = `
           <!-- Status Modal & Simpanan Nasabah -->
           <div class="glass-panel p-4 rounded-2xl border border-slate-800 space-y-2.5 text-xs">
             <div class="flex items-center justify-between pb-2 border-b border-slate-800">
@@ -6849,9 +7294,19 @@ Object.assign(GameEngine.prototype, {
               <span class="text-slate-400">Total Simpanan Nasabah (DPK):</span>
               <span class="font-black text-white text-sm">${this.formatMoney(custDep)}</span>
             </div>
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400">Laba Bunga Kredit Bersih:</span>
+              <span class="font-bold ${bankProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${bankProfit >= 0 ? '+' : ''}${this.formatCompact(bankProfit)}/jam</span>
+            </div>
+            ${secStatus.isActive ? `
+              <div class="flex items-center justify-between">
+                <span class="text-slate-400">Dividen Anak Usaha Sekuritas:</span>
+                <span class="font-bold text-indigo-300">+${this.formatCompact(secBreakdown.total)}/jam</span>
+              </div>
+            ` : ''}
             <div class="flex items-center justify-between text-[11px] pt-1.5 border-t border-slate-800/80">
               <span class="text-slate-400">Arus Masuk Nasabah Otomatis:</span>
-              <span class="font-bold text-blue-400">+${this.formatCompact(growthRate)}/jam</span>
+              <span class="font-bold text-blue-400">+${this.formatCompact(growthRate)}/jam${secStatus.isActive ? ' (Sinergi +25%)' : ''}</span>
             </div>
           </div>
 
@@ -6864,7 +7319,7 @@ Object.assign(GameEngine.prototype, {
               </span>
               <span class="font-mono font-bold ${isReqMet ? 'text-emerald-400' : 'text-amber-400'}">${percentDep}%</span>
             </div>
-            
+
             <div class="flex items-center justify-between text-[11px] pt-1">
               <span class="text-slate-400">Target Simpanan Nasabah:</span>
               <span class="font-bold text-white">${this.formatMoney(reqDep)}</span>
@@ -6875,8 +7330,8 @@ Object.assign(GameEngine.prototype, {
             </div>
 
             <div class="text-[11px] ${isReqMet ? 'text-emerald-300 font-semibold' : 'text-slate-400'} pt-1">
-              ${isReqMet 
-                ? '✓ Syarat simpanan nasabah telah terpenuhi! Anda dapat memulai proyek ekspansi.' 
+              ${isReqMet
+                ? '✓ Syarat simpanan nasabah telah terpenuhi! Anda dapat memulai proyek ekspansi.'
                 : `💡 Butuh tambahan DPK nasabah senilai ${this.formatCompact(reqDep - custDep)} lagi. Simpanan bertambah sendiri seiring waktu & saat offline (+${this.formatCompact(growthRate)}/jam). Naikkan bunga simpanan di panel pengaturan untuk mempercepat arus masuk nasabah!`
               }
             </div>
@@ -6889,6 +7344,484 @@ Object.assign(GameEngine.prototype, {
           <button onclick="game.openBankModal('${biz.instanceId}')" class="btn-press w-full py-2.5 rounded-xl bg-blue-600/30 hover:bg-blue-600/50 border border-blue-500/40 text-blue-300 font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm">
             <span>⚙️ Atur Suku Bunga & Setor/Tarik Brankas Bank</span>
           </button>
+        `;
+      } else {
+        // SUB-TAB 2: ANAK USAHA SEKURITAS
+        if (secStatus.isLicensing) {
+          const prog = biz.securities.foundingInProgress;
+          const remSec = Math.max(0, Math.ceil((prog.endTime - Date.now()) / 1000));
+          const progress = Math.min(100, Math.max(0, ((Date.now() - prog.startTime) / (prog.endTime - prog.startTime)) * 100));
+          bankTabContent = `
+            <div class="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/40 space-y-2.5 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-indigo-300 flex items-center gap-1.5">
+                  <span class="upgrade-pulsing-badge">📊</span>
+                  Perizinan OJK & BEI Anak Usaha Sekuritas
+                </span>
+                <span data-biz-timer="${prog.endTime}" class="font-mono font-bold text-indigo-400">${this.formatDuration(remSec)}</span>
+              </div>
+              <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+                <div data-biz-progress data-biz-start="${prog.startTime}" data-biz-end="${prog.endTime}" class="h-full bg-gradient-to-r from-indigo-500 to-emerald-400 progress-striped" style="width: ${progress}%"></div>
+              </div>
+              <div class="text-[11px] text-slate-300 text-center">
+                Tim legal sedang menyelesaikan registrasi anggota bursa efek & infrastruktur rekening dana nasabah (RDN)...
+              </div>
+            </div>
+          `;
+        } else if (!secStatus.isActive) {
+          const dpkPct = Math.min(100, Math.floor((secStatus.custDep / secStatus.reqDpk) * 100));
+          const stockPct = Math.min(100, Math.floor((secStatus.stockVal / secStatus.reqStock) * 100));
+          const canAffordFee = this.state.cash >= secStatus.foundingCost;
+          const readyToOpen = secStatus.dpkMet && secStatus.stockMet && canAffordFee;
+
+          bankTabContent = `
+            <div class="glass-panel p-4 rounded-2xl border border-indigo-500/30 bg-gradient-to-b from-indigo-500/10 to-transparent space-y-3 text-xs">
+              <div class="flex items-start gap-2.5">
+                <span class="text-3xl">📊</span>
+                <div>
+                  <h4 class="font-black text-white text-sm">Anak Usaha Perusahaan Efek & Sekuritas</h4>
+                  <p class="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
+                    Perluas kerajaan perbankan Anda ke pasar modal! Anak usaha sekuritas meraup fee transaksi brokerage dari DPK Bank + nilai portofolio saham Anda, serta memberi bonus <strong class="text-emerald-400">+25% pertumbuhan DPK Bank</strong>.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Syarat 1: DPK Bank -->
+              <div class="p-3 rounded-xl bg-slate-950/90 border ${secStatus.dpkMet ? 'border-emerald-500/40' : 'border-slate-800'} space-y-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="font-bold ${secStatus.dpkMet ? 'text-emerald-400' : 'text-amber-300'}">
+                    ${secStatus.dpkMet ? '✅' : '1️⃣'} Syarat DPK Simpanan Nasabah Bank
+                  </span>
+                  <span class="font-mono font-bold text-white">${dpkPct}%</span>
+                </div>
+                <div class="flex justify-between text-[11px] text-slate-400">
+                  <span>Saat Ini: <strong class="text-white">${this.formatCompact(secStatus.custDep)}</strong></span>
+                  <span>Target: <strong class="text-amber-300">${this.formatCompact(secStatus.reqDpk)}</strong></span>
+                </div>
+                <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div class="h-full ${secStatus.dpkMet ? 'bg-emerald-400' : 'bg-amber-400'} transition-all" style="width: ${dpkPct}%"></div>
+                </div>
+              </div>
+
+              <!-- Syarat 2: Nilai Portofolio Saham -->
+              <div class="p-3 rounded-xl bg-slate-950/90 border ${secStatus.stockMet ? 'border-emerald-500/40' : 'border-slate-800'} space-y-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="font-bold ${secStatus.stockMet ? 'text-emerald-400' : 'text-amber-300'}">
+                    ${secStatus.stockMet ? '✅' : '2️⃣'} Syarat Nilai Portofolio Saham Pemain
+                  </span>
+                  <span class="font-mono font-bold text-white">${stockPct}%</span>
+                </div>
+                <div class="flex justify-between text-[11px] text-slate-400">
+                  <span>Nilai Saham Anda: <strong class="text-white">${this.formatCompact(secStatus.stockVal)}</strong></span>
+                  <span>Target: <strong class="text-amber-300">${this.formatCompact(secStatus.reqStock)}</strong></span>
+                </div>
+                <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div class="h-full ${secStatus.stockMet ? 'bg-emerald-400' : 'bg-blue-400'} transition-all" style="width: ${stockPct}%"></div>
+                </div>
+                ${!secStatus.stockMet ? `
+                  <button onclick="game.switchTab('invest'); game.switchInvestSubTab('stocks');" class="btn-press mt-1 px-3 py-1 rounded-lg bg-blue-600/30 hover:bg-blue-600/50 border border-blue-500/40 text-blue-300 font-bold text-[10px]">
+                    📈 Beli Saham di Bursa Investasi →
+                  </button>
+                ` : ''}
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-[11px]">
+                <span class="text-slate-400">Modal Disetor Pendirian & Izin OJK:</span>
+                <span class="font-mono font-black ${canAffordFee ? 'text-white' : 'text-rose-400'}">${this.formatMoney(secStatus.foundingCost)}</span>
+              </div>
+
+              <button onclick="game.openBankSecurities('${biz.instanceId}')" ${!readyToOpen ? 'disabled' : ''} class="btn-press w-full py-3 rounded-xl font-black text-xs transition ${
+                readyToOpen
+                  ? 'bg-gradient-to-r from-indigo-500 to-emerald-400 hover:brightness-110 text-slate-950 shadow-lg shadow-indigo-500/20'
+                  : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed'
+              }">
+                ${!secStatus.dpkMet || !secStatus.stockMet
+                  ? '🔒 Penuhi Syarat DPK & Portofolio Saham Terlebih Dahulu'
+                  : (!canAffordFee
+                    ? `⚠️ Saldo Kas Kurang (${this.formatCompact(secStatus.foundingCost)})`
+                    : `📊 Buka Anak Usaha Sekuritas (${this.formatCompact(secStatus.foundingCost)}) • ⏱️ ${this.formatDuration(secStatus.cfg.LICENSING_DURATION_SEC)}`)}
+              </button>
+            </div>
+          `;
+        } else {
+          // SEKURITAS SUDAH AKTIF
+          const stage = secBreakdown.stage;
+          const nextStage = secStatus.nextStage;
+          let secUpgradeHtml = '';
+          if (secStatus.isUpgrading) {
+            const prog = biz.securities.upgradeInProgress;
+            const remSec = Math.max(0, Math.ceil((prog.endTime - Date.now()) / 1000));
+            const progress = Math.min(100, Math.max(0, ((Date.now() - prog.startTime) / (prog.endTime - prog.startTime)) * 100));
+            secUpgradeHtml = `
+              <div class="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/40 space-y-2 text-xs">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-indigo-300 flex items-center gap-1.5">
+                    <span class="upgrade-pulsing-badge">📈</span>
+                    Ekspansi Sekuritas ke Level ${prog.targetLevel}
+                  </span>
+                  <span data-biz-timer="${prog.endTime}" class="font-mono font-bold text-indigo-400">${this.formatDuration(remSec)}</span>
+                </div>
+                <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div data-biz-progress data-biz-start="${prog.startTime}" data-biz-end="${prog.endTime}" class="h-full bg-indigo-400 progress-striped" style="width: ${progress}%"></div>
+                </div>
+              </div>
+            `;
+          } else if (nextStage) {
+            const canAffordNext = this.state.cash >= nextStage.upgradeCost;
+            secUpgradeHtml = `
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <span class="text-[10px] text-slate-400 block">Tingkatkan Divisi Sekuritas:</span>
+                    <span class="font-bold text-white">${nextStage.icon} Level ${nextStage.level}: ${nextStage.name}</span>
+                  </div>
+                  <span class="text-[11px] font-mono text-amber-400 font-bold">⏱️ ${this.formatDuration(nextStage.upgradeDuration)}</span>
+                </div>
+                <button onclick="game.upgradeBankSecurities('${biz.instanceId}')" class="btn-press w-full py-2.5 rounded-xl font-black text-xs transition ${
+                  canAffordNext
+                    ? 'bg-indigo-500 hover:bg-indigo-400 text-slate-950 shadow-md shadow-indigo-500/20'
+                    : 'bg-slate-800 text-slate-400 border border-slate-700'
+                }">
+                  Ekspansi Sekuritas (${this.formatCompact(nextStage.upgradeCost)})
+                </button>
+              </div>
+            `;
+          } else {
+            secUpgradeHtml = `
+              <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-center text-xs font-bold text-amber-300">
+                👑 Anak Usaha Sekuritas Telah Mencapai Level Maksimal (Level 5 Prime Brokerage)!
+              </div>
+            `;
+          }
+
+          const stagesListHtml = secStatus.cfg.STAGES.map(st => {
+            const isCur = st.level === secStatus.secLevel;
+            const isPast = st.level < secStatus.secLevel;
+            return `
+              <div class="p-2.5 rounded-xl border ${isCur ? 'border-indigo-400/60 bg-indigo-500/10' : (isPast ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-slate-800 bg-slate-950 opacity-70')} flex items-center justify-between gap-2 text-[11px]">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-lg">${st.icon}</span>
+                  <div class="min-w-0">
+                    <div class="font-bold text-white truncate">Lvl ${st.level}: ${st.name}</div>
+                    <div class="text-[10px] text-slate-400 truncate">${st.desc}</div>
+                  </div>
+                </div>
+                <span class="shrink-0 font-bold ${isCur ? 'text-indigo-300' : (isPast ? 'text-emerald-400' : 'text-slate-500')}">
+                  ${isCur ? '🔥 Aktif' : (isPast ? '✓' : '🔒')}
+                </span>
+              </div>
+            `;
+          }).join('');
+
+          bankTabContent = `
+            <div class="glass-panel p-4 rounded-2xl border border-indigo-500/40 bg-indigo-500/5 space-y-2.5 text-xs">
+              <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <div class="flex items-center gap-2">
+                  <span class="text-2xl">${stage.icon}</span>
+                  <div>
+                    <div class="text-[10px] text-indigo-300 font-bold uppercase">Sekuritas Level ${secStatus.secLevel}/${secStatus.cfg.STAGES.length}</div>
+                    <div class="font-black text-white text-sm">${stage.name}</div>
+                  </div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">✓ Aktif</span>
+              </div>
+
+              <div class="space-y-1.5 text-[11px]">
+                <div class="flex justify-between">
+                  <span class="text-slate-400">Fee Operasional Brokerage Dasar:</span>
+                  <span class="font-mono font-bold text-white">+${this.formatCompact(secBreakdown.baseFee)}/jam</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-400">Fee Pengelolaan DPK (${(stage.dpkRate * 100).toFixed(2)}%):</span>
+                  <span class="font-mono font-bold text-blue-400">+${this.formatCompact(secBreakdown.dpkFee)}/jam</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-400">Fee Kustodian Saham (${(stage.stockRate * 100).toFixed(2)}% × ${this.formatCompact(secStatus.stockVal)}):</span>
+                  <span class="font-mono font-bold text-indigo-300">+${this.formatCompact(secBreakdown.stockFee)}/jam</span>
+                </div>
+                <div class="flex justify-between pt-1.5 border-t border-slate-800 text-xs">
+                  <span class="font-bold text-slate-200">Total Pendapatan Sekuritas:</span>
+                  <span class="font-mono font-black text-emerald-400">+${this.formatMoney(secBreakdown.total)}/jam</span>
+                </div>
+              </div>
+
+              <div class="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300 font-semibold text-center">
+                ⚡ Sinergi Perbankan Aktif: Arus masuk DPK Bank bertambah +25% lebih cepat!
+              </div>
+            </div>
+
+            ${secUpgradeHtml}
+
+            <div class="space-y-2 pt-1">
+              <div class="text-xs uppercase tracking-wider font-extrabold text-slate-400">Jenjang Anak Usaha Sekuritas</div>
+              <div class="space-y-1.5">
+                ${stagesListHtml}
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      specificSectionHtml = `
+        <div class="space-y-3">
+          <!-- Sub-Tab Switcher Bank -->
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 rounded-xl border border-slate-800">
+            <button onclick="game.setDetailSubTab('bank_ops')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
+              this.detailSubTab === 'bank_ops' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+            }">
+              <span>🏦 Operasional Bank</span>
+            </button>
+            <button onclick="game.setDetailSubTab('securities')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+              this.detailSubTab === 'securities' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+            }">
+              <span>📊 Anak Usaha Sekuritas</span>
+              ${secStatus.isActive
+                ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-black">Lvl ${secStatus.secLevel}</span>`
+                : (secStatus.isLicensing
+                  ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] bg-indigo-500 text-slate-950 font-black animate-pulse">OJK</span>`
+                  : `<span class="px-1.5 py-0.2 rounded-full text-[9px] ${secStatus.dpkMet && secStatus.stockMet ? 'bg-emerald-500 text-slate-950 font-black' : 'bg-slate-800 text-amber-400 border border-amber-500/30'}">${secStatus.dpkMet && secStatus.stockMet ? 'Siap' : '🔒'}</span>`)}
+            </button>
+          </div>
+
+          ${bankTabContent}
+        </div>
+      `;
+    }
+
+    // DETAIL: PERUSAHAAN HEDGE FUND GLOBAL
+    else if (sector.isHedgeFund || biz.sectorId === 'hedge_fund') {
+      if (!['fund_ops', 'strategies'].includes(this.detailSubTab)) {
+        this.detailSubTab = 'fund_ops';
+      }
+
+      const hf = this.calculateHedgeFundProfit(biz);
+      const aumGrowthRate = this.getHedgeFundAumGrowthRate(biz);
+      const reqAum = this.getHedgeFundRequiredAum(biz.level);
+      const isAumMet = hf.totalAum >= reqAum;
+      const aumPct = Math.min(100, Math.floor((hf.totalAum / reqAum) * 100));
+      const upgradeCost = this.getBusinessUpgradeCost(biz);
+      const durationSec = this.getUpgradeDurationSeconds(biz);
+      const isUpgrading = !!biz.upgradeInProgress;
+      const canAffordUpgrade = this.state.cash >= upgradeCost;
+
+      const levels = typeof HEDGE_FUND_LEVELS !== 'undefined' ? HEDGE_FUND_LEVELS : [];
+      const tier = levels.find(t => t.level === (biz.level || 1)) || { title: `Global Capital Tier ${biz.level}`, icon: '📊' };
+
+      let hfTabContent = '';
+      if (this.detailSubTab === 'fund_ops') {
+        let upgradeHtml = '';
+        if (isUpgrading) {
+          const remSec = Math.max(0, Math.ceil((biz.upgradeEndTime - Date.now()) / 1000));
+          const startTime = biz.upgradeStartTime || Date.now();
+          const endTime = biz.upgradeEndTime || (Date.now() + 1000);
+          const progress = Math.min(100, Math.max(0, ((Date.now() - startTime) / (endTime - startTime)) * 100));
+          upgradeHtml = `
+            <div class="p-3.5 rounded-xl bg-slate-900/90 border border-emerald-500/40 space-y-2 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-emerald-300 flex items-center gap-1.5">
+                  <span class="upgrade-pulsing-badge">🏗️</span>
+                  Ekspansi Skala Hedge Fund Level ${biz.upgradeTargetLevel}
+                </span>
+                <span data-biz-timer="${biz.upgradeEndTime}" class="font-mono font-bold text-emerald-400">${this.formatDuration(remSec)}</span>
+              </div>
+              <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div data-biz-progress data-biz-start="${startTime}" data-biz-end="${endTime}" class="h-full bg-emerald-400 progress-striped" style="width: ${progress}%"></div>
+              </div>
+            </div>
+          `;
+        } else {
+          upgradeHtml = `
+            <button onclick="game.upgradeBusinessLevel('${biz.instanceId}')" class="btn-press w-full py-2.5 rounded-xl font-black text-xs transition ${
+              canAffordUpgrade && isAumMet
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20'
+                : 'bg-slate-800 text-slate-400 border border-slate-700'
+            }">
+              ${!isAumMet ? `🔒 Butuh Total AUM ${this.formatCompact(reqAum)} • ` : ''}Tingkatkan Skala ke Level ${biz.level + 1} (${this.formatCompact(upgradeCost)}) • ⏱️ ${this.formatDuration(durationSec)}
+            </button>
+          `;
+        }
+
+        hfTabContent = `
+          <!-- Rincian Pendapatan 2 & 20 Hedge Fund -->
+          <div class="glass-panel p-4 rounded-2xl border border-slate-800 space-y-2 text-xs">
+            <div class="font-bold text-slate-300 pb-1.5 border-b border-slate-800 flex items-center justify-between">
+              <span>💰 Sumber Laba Per Jam</span>
+              <span class="text-[10px] font-mono text-indigo-300">Alpha Pasar: ${hf.alpha.toFixed(2)}x</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Management Fee (AUM Investor):</span>
+              <span class="font-mono font-bold text-blue-400">+${this.formatCompact(hf.mgmtFee)}/jam</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Performance Fee (20% Profit LP):</span>
+              <span class="font-mono font-bold text-amber-300">+${this.formatCompact(hf.perfFee)}/jam</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Imbal Hasil Modal Sendiri (GP):</span>
+              <span class="font-mono font-bold text-emerald-400">+${this.formatCompact(hf.ownReturn)}/jam</span>
+            </div>
+            <div class="flex justify-between pt-1.5 border-t border-slate-800 text-xs">
+              <span class="font-bold text-white">Total Keuntungan Bersih:</span>
+              <span class="font-mono font-black text-emerald-400">+${this.formatMoney(hf.totalProfit)}/jam</span>
+            </div>
+          </div>
+
+          <!-- Kelola Modal Sendiri (GP Capital) -->
+          <div class="glass-panel p-4 rounded-2xl border border-slate-800 space-y-2.5 text-xs">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-[10px] text-slate-400 block uppercase font-bold">Modal Sendiri (GP Capital)</span>
+                <span class="text-sm font-black text-emerald-400 font-mono">${this.formatMoney(hf.ownCapital)}</span>
+              </div>
+              <div class="text-right">
+                <span class="text-[10px] text-slate-400 block uppercase font-bold">Dana Investor Eksternal (LP)</span>
+                <span class="text-sm font-black text-white font-mono">${this.formatMoney(hf.investorAum)}</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
+              <span class="text-slate-400">Arus Masuk Investor Otomatis:</span>
+              <span class="font-bold text-blue-400">+${this.formatCompact(aumGrowthRate)}/jam</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 pt-1">
+              <button onclick="game.addHedgeFundCapital('${biz.instanceId}', 5000000000)" class="btn-press py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px]">
+                + Setor 5 M
+              </button>
+              <button onclick="game.addHedgeFundCapital('${biz.instanceId}', 25000000000)" class="btn-press py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px]">
+                + Setor 25 M
+              </button>
+              <button onclick="game.addHedgeFundCapital('${biz.instanceId}', 100000000000)" class="btn-press py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11px]">
+                + Setor 100 M
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="game.withdrawHedgeFundCapital('${biz.instanceId}', 5000000000)" class="btn-press py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-[11px]">
+                - Tarik 5 M
+              </button>
+              <button onclick="game.withdrawHedgeFundCapital('${biz.instanceId}', 25000000000)" class="btn-press py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-[11px]">
+                - Tarik 25 M
+              </button>
+            </div>
+          </div>
+
+          <!-- Syarat Ekspansi Level Hedge Fund -->
+          <div class="glass-panel p-4 rounded-2xl border ${isAumMet ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-amber-500/40 bg-amber-500/5'} space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-bold ${isAumMet ? 'text-emerald-400' : 'text-amber-300'}">
+                ${isAumMet ? '✅' : '📋'} Syarat Ekspansi Level ${biz.level + 1}
+              </span>
+              <span class="font-mono font-bold ${isAumMet ? 'text-emerald-400' : 'text-amber-400'}">${aumPct}%</span>
+            </div>
+            <div class="flex justify-between text-[11px]">
+              <span class="text-slate-400">Target Total AUM:</span>
+              <span class="font-bold text-white">${this.formatMoney(reqAum)}</span>
+            </div>
+            <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+              <div class="h-full ${isAumMet ? 'bg-emerald-400' : 'bg-amber-400'} transition-all" style="width: ${aumPct}%"></div>
+            </div>
+            <div class="text-[11px] text-slate-400">
+              ${isAumMet
+                ? '✓ Target Total AUM tercapai! Anda dapat menaikkan skala Hedge Fund.'
+                : `💡 Butuh tambahan AUM ${this.formatCompact(reqAum - hf.totalAum)} lagi (dari dana investor otomatis atau setor modal sendiri).`}
+            </div>
+          </div>
+
+          ${upgradeHtml}
+        `;
+      } else {
+        // SUB-TAB 2: PILIHAN STRATEGI HEDGE FUND
+        const strategiesList = (typeof HEDGE_FUND_STRATEGIES !== 'undefined' ? HEDGE_FUND_STRATEGIES : []).map(strat => {
+          const isCurrent = strat.id === hf.strategy.id;
+          const isUnlocked = (biz.level || 1) >= strat.minLevel;
+          return `
+            <div class="glass-panel p-3.5 rounded-2xl border ${isCurrent ? 'border-emerald-500 bg-emerald-500/10' : (isUnlocked ? 'border-slate-800' : 'border-slate-800/70 opacity-75')} space-y-2 text-xs">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-2xl">${strat.icon}</span>
+                  <div>
+                    <div class="font-black text-white text-xs flex items-center gap-1.5 flex-wrap">
+                      <span>${strat.name}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[9px] text-amber-300 font-bold">${strat.riskLabel}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">${strat.desc}</div>
+                  </div>
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5 p-2 rounded-xl bg-slate-950 border border-slate-800/80 text-[10px] text-center">
+                <div>
+                  <span class="text-slate-400 block">Mgmt Fee</span>
+                  <strong class="text-blue-400">${(strat.mgmtFeeHourly * 100).toFixed(2)}%/j</strong>
+                </div>
+                <div>
+                  <span class="text-slate-400 block">Yield Modal GP</span>
+                  <strong class="text-emerald-400">${(strat.ownYield * 100).toFixed(1)}%/j</strong>
+                </div>
+                <div>
+                  <span class="text-slate-400 block">Minat Investor</span>
+                  <strong class="text-amber-300">${strat.aumGrowthMult}x</strong>
+                </div>
+              </div>
+              ${isCurrent ? `
+                <button disabled class="w-full py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-black text-xs">
+                  ✓ Strategi Sedang Aktif
+                </button>
+              ` : (isUnlocked ? `
+                <button onclick="game.setHedgeFundStrategy('${biz.instanceId}', '${strat.id}')" class="btn-press w-full py-2 rounded-xl bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-white border border-slate-700 font-bold text-xs transition">
+                  Terapkan Strategi Ini
+                </button>
+              ` : `
+                <button disabled class="w-full py-2 rounded-xl bg-slate-900 text-amber-400 border border-amber-500/30 font-bold text-xs cursor-not-allowed">
+                  🔒 Membutuhkan Hedge Fund Level ${strat.minLevel}
+                </button>
+              `)}
+            </div>
+          `;
+        }).join('');
+
+        hfTabContent = `
+          <div class="mb-2">
+            <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400">Pilih Strategi Pengelolaan Dana</h4>
+            <p class="text-[11px] text-slate-400">Strategi menentukan potensi imbal hasil, volatilitas alpha pasar, dan kecepatan masuknya dana investor (LP).</p>
+          </div>
+          <div class="space-y-2.5">
+            ${strategiesList}
+          </div>
+        `;
+      }
+
+      specificSectionHtml = `
+        <div class="space-y-3">
+          <!-- Overview Card Hedge Fund -->
+          <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-2xl">${tier.icon || '📊'}</span>
+                <div>
+                  <div class="text-[10px] text-indigo-300 font-bold uppercase">Level ${biz.level} • ${tier.title}</div>
+                  <div class="font-black text-white text-sm">Total AUM: ${this.formatCompact(hf.totalAum)}</div>
+                </div>
+              </div>
+              <div class="text-right">
+                <span class="text-[10px] text-slate-400 block">Strategi Aktif</span>
+                <span class="text-xs font-bold text-emerald-400">${hf.strategy.icon} ${hf.strategy.name}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Tab Switcher Hedge Fund -->
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 rounded-xl border border-slate-800">
+            <button onclick="game.setDetailSubTab('fund_ops')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
+              this.detailSubTab === 'fund_ops' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+            }">
+              <span>💼 Modal & Ekspansi</span>
+            </button>
+            <button onclick="game.setDetailSubTab('strategies')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
+              this.detailSubTab === 'strategies' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+            }">
+              <span>🎯 Strategi Trading</span>
+            </button>
+          </div>
+
+          ${hfTabContent}
         </div>
       `;
     }
@@ -8313,6 +9246,77 @@ Object.assign(GameEngine.prototype, {
         </div>
       `;
     }
+    // DETAIL: RESTORAN & KULINER (TERMASUK RESTORAN MEWAH)
+    else if (biz.sectorId === 'restaurant') {
+      const sub = sector.subtypes.find(st => st.id === biz.subTypeId) || sector.subtypes[0];
+      const upgradeCost = this.getBusinessUpgradeCost(biz);
+      const isUpgrading = !!biz.upgradeInProgress;
+      const durationSec = this.getUpgradeDurationSeconds(biz);
+      const canAfford = this.state.cash >= upgradeCost;
+      const nextRev = Math.round(sub.revenue * Math.pow(1.35, biz.level));
+
+      let upgradeActionHtml = '';
+      if (isUpgrading) {
+        const remSec = Math.max(0, Math.ceil((biz.upgradeEndTime - Date.now()) / 1000));
+        const startTime = biz.upgradeStartTime || Date.now();
+        const endTime = biz.upgradeEndTime || (Date.now() + 1000);
+        const progress = Math.min(100, Math.max(0, ((Date.now() - startTime) / (endTime - startTime)) * 100));
+
+        upgradeActionHtml = `
+          <div class="p-3.5 rounded-xl bg-slate-900/90 border border-amber-500/40 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-amber-300 flex items-center gap-1.5">
+                <span class="upgrade-pulsing-badge">🏗️</span>
+                Renovasi & Ekspansi Level ${biz.upgradeTargetLevel}
+              </span>
+              <span data-biz-timer="${biz.upgradeEndTime}" class="font-mono font-bold text-amber-400">
+                ${this.formatDuration(remSec)}
+              </span>
+            </div>
+            <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+              <div data-biz-progress data-biz-start="${startTime}" data-biz-end="${endTime}" class="h-full bg-amber-400 progress-striped" style="width: ${progress}%"></div>
+            </div>
+            <div class="text-[11px] text-slate-400 text-center">Chef & desainer interior sedang memperluas area ruang makan VIP...</div>
+          </div>
+        `;
+      } else {
+        upgradeActionHtml = `
+          <button onclick="game.upgradeBusinessLevel('${biz.instanceId}')" class="btn-press w-full py-2.5 rounded-xl font-black text-xs transition ${
+            canAfford
+              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20'
+              : 'bg-slate-800 text-slate-400 border border-slate-700'
+          }">
+            Tingkatkan ke Level ${biz.level + 1} (${this.formatCompact(upgradeCost)}) • ⏱️ ${this.formatDuration(durationSec)}
+          </button>
+        `;
+      }
+
+      specificSectionHtml = `
+        <div class="p-4 rounded-2xl bg-slate-950 border ${sub.isLuxury ? 'border-amber-500/40' : 'border-slate-800'} space-y-3 text-xs">
+          <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-800">
+            <div class="flex items-center gap-2.5">
+              <span class="text-2xl">${sub.icon || '🍽️'}</span>
+              <div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-black text-white text-sm">${sub.name}</span>
+                  ${sub.isLuxury ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-black">✨ Restoran Mewah</span>' : ''}
+                </div>
+                <div class="text-[11px] text-slate-400 mt-0.5">${sub.desc}</div>
+              </div>
+            </div>
+          </div>
+          <div class="flex justify-between items-center pb-2 border-b border-slate-800">
+            <span class="text-slate-400">Tingkat Operasional:</span>
+            <span class="font-bold text-white">Level ${biz.level}</span>
+          </div>
+          <div class="flex justify-between items-center pb-2 border-b border-slate-800">
+            <span class="text-slate-400">Proyeksi Omzet Level ${biz.level + 1}:</span>
+            <span class="font-bold text-emerald-400">+${this.formatMoney(nextRev)}/jam</span>
+          </div>
+          ${upgradeActionHtml}
+        </div>
+      `;
+    }
     else {
       const upgradeCost = this.getBusinessUpgradeCost(biz);
       const isUpgrading = !!biz.upgradeInProgress;
@@ -9597,8 +10601,11 @@ Object.assign(GameEngine.prototype, {
     const harborCount = owned.filter(x => x.type === 'yacht').length;
     const islandCount = owned.filter(x => x.type === 'island').length;
 
-    const resLevel = this.state.residenceLevel || 1;
-    const resTier = (typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[resLevel - 1]) || { name: 'Studio Penthouse', price: 2500000000, prestige: 100 };
+    const resLevel = this.state.residenceLevel || 0;
+    const resTier = (resLevel > 0 && typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[resLevel - 1])
+      ? RESIDENCE_TIERS[resLevel - 1]
+      : null;
+    const firstResTier = (typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[0]) || { price: 2500000000 };
 
     const colls = this.state.collections || {};
     const coinsCount = (colls.coins || []).length;
@@ -9609,7 +10616,7 @@ Object.assign(GameEngine.prototype, {
     const stampsCount = (colls.stamps || []).length;
 
     // Calculate total prestige from all luxury & collections & residence
-    let totalPrestige = resTier.prestige || 0;
+    let totalPrestige = resTier ? (resTier.prestige || 0) : 0;
     owned.forEach(x => totalPrestige += (x.prestige || 0));
     if (typeof COLLECTIONS_CATALOG !== 'undefined') {
       Object.entries(colls).forEach(([k, arr]) => {
@@ -9728,13 +10735,22 @@ Object.assign(GameEngine.prototype, {
 
           <!-- Level & Valuation -->
           <div class="text-center space-y-0.5">
-            <div class="text-sm font-black text-teal-200 flex items-center justify-center gap-1">
-              <span class="text-base font-bold">⇧</span>
-              <span>${resLevel}</span>
-            </div>
-            <div class="text-base font-black text-white tracking-tight drop-shadow">
-              ${this.formatCompact(resTier.price)}
-            </div>
+            ${resLevel > 0 && resTier ? `
+              <div class="text-sm font-black text-teal-200 flex items-center justify-center gap-1">
+                <span class="text-base font-bold">⇧</span>
+                <span>${resLevel}</span>
+              </div>
+              <div class="text-base font-black text-white tracking-tight drop-shadow">
+                ${this.formatCompact(resTier.price)}
+              </div>
+            ` : `
+              <div class="text-xs font-extrabold text-amber-300 flex items-center justify-center gap-1">
+                <span>🔒 Belum Dibeli</span>
+              </div>
+              <div class="text-xs font-black text-white tracking-tight drop-shadow">
+                Mulai ${this.formatCompact(firstResTier.price)}
+              </div>
+            `}
           </div>
         </div>
       </div>
@@ -9983,44 +10999,49 @@ Object.assign(GameEngine.prototype, {
 
     // 3. Residence Sub-View
     if (sub.type === 'residence') {
-      const curLevel = this.state.residenceLevel || 1;
-      const curTier = (typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[curLevel - 1]) || { name: 'Studio Penthouse', price: 2500000000, prestige: 100 };
+      const curLevel = this.state.residenceLevel || 0;
+      const curTier = (curLevel > 0 && typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[curLevel - 1])
+        ? RESIDENCE_TIERS[curLevel - 1]
+        : null;
       const nextTier = typeof RESIDENCE_TIERS !== 'undefined' ? RESIDENCE_TIERS[curLevel] : null;
 
-      let html = renderSubHeader('Residence Manager', `Tingkat ${curLevel} dari ${RESIDENCE_TIERS.length}`);
+      let html = renderSubHeader(
+        'Residence Manager',
+        curLevel > 0 ? `Tingkat ${curLevel} dari ${RESIDENCE_TIERS.length}` : 'Belum Memiliki Hunian'
+      );
 
       // Hero Card of Current Residence
       html += `
         <div class="glass-panel rounded-2xl border border-teal-500/40 overflow-hidden mt-3 shadow-xl">
           <div class="relative h-44 w-full bg-slate-900 overflow-hidden">
-            <img src="images/residence_mansion.jpg" alt="Mansion" class="w-full h-full object-cover">
+            <img src="images/residence_mansion.jpg" alt="Mansion" class="w-full h-full object-cover ${curLevel === 0 ? 'opacity-65 grayscale-[30%]' : ''}">
             <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent"></div>
-            <div class="absolute top-2 left-2 px-2.5 py-1 rounded-full bg-teal-950/80 backdrop-blur-md border border-teal-400/50 text-[11px] font-bold text-teal-300">
-              Level ${curLevel}: ${curTier.name}
+            <div class="absolute top-2 left-2 px-2.5 py-1 rounded-full ${curLevel > 0 ? 'bg-teal-950/80 border-teal-400/50 text-teal-300' : 'bg-slate-950/90 border-amber-400/50 text-amber-300'} backdrop-blur-md border text-[11px] font-bold">
+              ${curLevel > 0 && curTier ? `Level ${curLevel}: ${curTier.name}` : '🔒 Belum Memiliki Residence'}
             </div>
             <div class="absolute bottom-2 left-3 right-3 flex items-center justify-between">
               <div>
                 <div class="text-[10px] text-teal-300 uppercase font-bold tracking-wider">Valuasi Hunian</div>
-                <div class="text-xl font-black text-white drop-shadow">${this.formatMoney(curTier.price)}</div>
+                <div class="text-xl font-black text-white drop-shadow">${curTier ? this.formatMoney(curTier.price) : 'Rp 0'}</div>
               </div>
               <div class="text-right">
                 <div class="text-[10px] text-amber-300 uppercase font-bold tracking-wider">Prestise</div>
-                <div class="text-base font-black text-amber-400">⭐ +${(curTier.prestige || 0).toLocaleString()}</div>
+                <div class="text-base font-black text-amber-400">⭐ ${curTier ? '+' + (curTier.prestige || 0).toLocaleString() : '0'}</div>
               </div>
             </div>
           </div>
 
-          <!-- Upgrade Next Tier Section -->
+          <!-- Buy / Upgrade Next Tier Section -->
           <div class="p-4 bg-slate-900/90 border-t border-slate-800">
             ${nextTier ? `
               <div class="space-y-3">
                 <div class="flex items-center justify-between">
                   <div>
-                    <span class="text-[10px] text-slate-400 uppercase font-bold">Upgrade Berikutnya</span>
+                    <span class="text-[10px] text-slate-400 uppercase font-bold">${curLevel === 0 ? 'Beli Hunian Pertama' : 'Upgrade Berikutnya'}</span>
                     <h4 class="font-black text-white text-sm">Level ${curLevel + 1}: ${nextTier.name}</h4>
                   </div>
                   <div class="text-right">
-                    <span class="text-[10px] text-slate-400 uppercase font-bold">Prestise Baru</span>
+                    <span class="text-[10px] text-slate-400 uppercase font-bold">${curLevel === 0 ? 'Bonus Prestise' : 'Prestise Baru'}</span>
                     <div class="text-xs font-black text-amber-400">⭐ +${nextTier.prestige.toLocaleString()}</div>
                   </div>
                 </div>
@@ -10030,7 +11051,7 @@ Object.assign(GameEngine.prototype, {
                     ? 'bg-gradient-to-r from-teal-500 to-emerald-500 text-slate-950 shadow-lg shadow-teal-500/20 hover:brightness-110'
                     : 'bg-slate-800 text-slate-400 border border-slate-700'
                 }">
-                  Tingkatkan Hunian (${this.formatCompact(nextTier.price)})
+                  ${curLevel === 0 ? `Beli Residence (${this.formatCompact(nextTier.price)})` : `Tingkatkan Hunian (${this.formatCompact(nextTier.price)})`}
                 </button>
               </div>
             ` : `
@@ -10048,8 +11069,8 @@ Object.assign(GameEngine.prototype, {
       `;
 
       RESIDENCE_TIERS.forEach(t => {
-        const isCurrent = t.level === curLevel;
-        const isUnlocked = t.level <= curLevel;
+        const isCurrent = curLevel > 0 && t.level === curLevel;
+        const isUnlocked = curLevel > 0 && t.level <= curLevel;
         html += `
           <div class="p-3 rounded-2xl border ${isCurrent ? 'bg-teal-500/10 border-teal-500/50' : (isUnlocked ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-950/40 border-slate-900 opacity-60')} flex items-center justify-between">
             <div class="flex items-center gap-3">

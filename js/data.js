@@ -74,12 +74,57 @@ const BUSINESS_SECTORS = [
   },
   {
     sectorId: 'cafe',
-    name: 'Kafe & Restoran Kekinian',
+    name: 'Kafe & Kedai Kopi Kekinian',
     icon: '☕',
     image: 'images/sector_cafe.jpg',
-    desc: 'Tempat nongkrong favorit anak muda dengan menu kopi spesial dan makanan lezat.',
+    desc: 'Kedai kopi spesialti, pastry artisan, dan tempat nongkrong estetik favorit anak muda & pekerja kreatif.',
     baseCost: 220000000, // Rp 220 Juta
     baseRevenue: 5800000 // Rp 5,8 Juta / jam
+  },
+  {
+    sectorId: 'restaurant',
+    name: 'Bisnis Restoran & Kuliner',
+    icon: '🍽️',
+    image: 'images/sector_restaurant.jpg',
+    desc: 'Bangun kerajaan kuliner dari restoran keluarga hingga restoran mewah Fine Dining Michelin dan Sky Penthouse Dining.',
+    hasSubtypes: true,
+    isRestaurant: true,
+    subtypes: [
+      {
+        id: 'family_resto',
+        name: 'Restoran Keluarga & Nusantara',
+        cost: 380000000, // Rp 380 Juta
+        revenue: 10200000, // Rp 10,2 Juta / jam
+        desc: 'Restoran sajian nusantara & keluarga yang selalu ramai setiap jam makan.',
+        icon: '🍛'
+      },
+      {
+        id: 'bistro_steakhouse',
+        name: 'Modern Bistro & Steakhouse',
+        cost: 950000000, // Rp 950 Juta
+        revenue: 26000000, // Rp 26 Juta / jam
+        desc: 'Restoran open-kitchen berkelas dengan sajian dry-aged steak dan bar mocktail elegan.',
+        icon: '🥩'
+      },
+      {
+        id: 'luxury_fine_dining',
+        name: 'Restoran Mewah Fine Dining (Michelin)',
+        cost: 4500000000, // Rp 4,5 Miliar
+        revenue: 128000000, // Rp 128 Juta / jam
+        desc: 'Restoran mewah bintang Michelin dengan chef ternama, menu degustasi eksklusif, sommelier, & ruang VIP.',
+        icon: '🥂',
+        isLuxury: true
+      },
+      {
+        id: 'luxury_sky_palace',
+        name: 'Sky Penthouse Ultra-Luxury Dining',
+        cost: 16000000000, // Rp 16 Miliar
+        revenue: 460000000, // Rp 460 Juta / jam
+        desc: 'Restoran mewah eksklusif di puncak gedung pencakar langit dengan kaviar, wagyu A5, & reservasi privat elit.',
+        icon: '👑',
+        isLuxury: true
+      }
+    ]
   },
   {
     sectorId: 'fashion',
@@ -183,6 +228,17 @@ const BUSINESS_SECTORS = [
     desc: 'Perusahaan teknologi & software house. Rekrut tim programmer, pimpin proyek IT bergengsi, dan raih honor kontrak bernilai miliaran rupiah.',
     baseCost: 28000000000, // Rp 28 Miliar
     isTech: true
+  },
+  {
+    sectorId: 'hedge_fund',
+    name: 'Perusahaan Hedge Fund Global',
+    icon: '📈',
+    image: 'images/sector_hedge_fund.jpg',
+    desc: 'Kelola dana investasi lindung nilai (AUM) investor institusional, pilih strategi trading, setor modal sendiri, dan raup Management Fee + Performance Fee.',
+    baseCost: 45000000000, // Rp 45 Miliar (Termasuk Modal Awal GP Rp 15 Miliar)
+    isHedgeFund: true,
+    initialOwnCapital: 15000000000, // Rp 15 Miliar Modal Sendiri
+    initialInvestorAum: 25000000000 // Rp 25 Miliar Dana Investor Awal
   },
   {
     sectorId: 'airline',
@@ -4143,3 +4199,135 @@ const COLLECTIONS_CATALOG = {
     }
   ]
 };
+
+// Konfigurasi Anak Usaha Sekuritas (Ekspansi Bisnis Bank)
+const BANK_SECURITIES_CONFIG = {
+  REQUIRED_DPK: 100000000000,        // Syarat minimal DPK Bank: Rp 100 Miliar
+  REQUIRED_STOCK_VALUE: 25000000000, // Syarat minimal Nilai Portofolio Saham: Rp 25 Miliar
+  FOUNDING_COST: 10000000000,        // Modal Disetor Pendirian Sekuritas: Rp 10 Miliar
+  LICENSING_DURATION_SEC: 45,        // Waktu perizinan OJK & BEI: 45 detik
+  DPK_GROWTH_SYNERGY_BONUS: 0.25,    // +25% bonus arus masuk DPK Bank setelah Sekuritas aktif
+  STAGES: [
+    {
+      level: 1,
+      name: 'Perusahaan Efek & Brokerage Ritel',
+      icon: '📊',
+      baseRevenue: 450000000,
+      dpkRate: 0.0008,
+      stockRate: 0.0010,
+      upgradeCost: 0,
+      upgradeDuration: 0,
+      desc: 'Layanan jual-beli saham ritel, rekening dana nasabah (RDN), dan riset emiten harian.'
+    },
+    {
+      level: 2,
+      name: 'Sekuritas Korporasi & Penjamin Emisi',
+      icon: '📈',
+      baseRevenue: 1100000000,
+      dpkRate: 0.0011,
+      stockRate: 0.0014,
+      upgradeCost: 25000000000,
+      upgradeDuration: 60,
+      desc: 'Penjamin emisi IPO perusahaan besar, penerbitan obligasi, dan layanan margin trading institusi.'
+    },
+    {
+      level: 3,
+      name: 'Manajer Investasi & Reksadana Nasional',
+      icon: '🏛️',
+      baseRevenue: 2800000000,
+      dpkRate: 0.0015,
+      stockRate: 0.0018,
+      upgradeCost: 75000000000,
+      upgradeDuration: 120,
+      desc: 'Mengelola dana kelolaan reksadana, ETF indeks unggulan, dan dana pensiun korporasi.'
+    },
+    {
+      level: 4,
+      name: 'Investment Bank & Global Underwriter',
+      icon: '💎',
+      baseRevenue: 7000000000,
+      dpkRate: 0.0020,
+      stockRate: 0.0022,
+      upgradeCost: 200000000000,
+      upgradeDuration: 180,
+      desc: 'Penasihat merger & akuisisi (M&A) raksasa serta penjamin emisi lintas bursa internasional.'
+    },
+    {
+      level: 5,
+      name: 'Sovereign Prime Brokerage & Capital Titan',
+      icon: '👑',
+      baseRevenue: 18000000000,
+      dpkRate: 0.0028,
+      stockRate: 0.0030,
+      upgradeCost: 550000000000,
+      upgradeDuration: 300,
+      desc: 'Puncak institusi pasar modal dunia dengan akses likuiditas institusional dan sindikasi global.'
+    }
+  ]
+};
+
+// Strategi Investasi Bisnis Hedge Fund
+const HEDGE_FUND_STRATEGIES = [
+  {
+    id: 'arbitrage',
+    name: 'Market Neutral & Arbitrase',
+    icon: '🛡️',
+    minLevel: 1,
+    mgmtFeeHourly: 0.0035,
+    perfYield: 0.020,
+    ownYield: 0.028,
+    volatility: 0.08,
+    aumGrowthMult: 1.0,
+    riskLabel: 'Risiko Rendah • Stabil',
+    desc: 'Memanfaatkan selisih harga lintas bursa dengan proteksi lindung nilai penuh dan imbal hasil konsisten.'
+  },
+  {
+    id: 'global_macro',
+    name: 'Global Macro & Long/Short Equity',
+    icon: '⚖️',
+    minLevel: 1,
+    mgmtFeeHourly: 0.0040,
+    perfYield: 0.026,
+    ownYield: 0.036,
+    volatility: 0.22,
+    aumGrowthMult: 1.25,
+    riskLabel: 'Risiko Menengah',
+    desc: 'Membaca siklus suku bunga bank sentral, mata uang, dan saham unggulan untuk alpha di atas rata-rata.'
+  },
+  {
+    id: 'quant_hft',
+    name: 'Quantitative Algorithmic & HFT',
+    icon: '⚡',
+    minLevel: 2,
+    mgmtFeeHourly: 0.0048,
+    perfYield: 0.036,
+    ownYield: 0.048,
+    volatility: 0.30,
+    aumGrowthMult: 1.65,
+    riskLabel: 'Risiko Tinggi • Cepat',
+    desc: 'Eksekusi algoritmik super cepat berbasis model matematis. Menarik arus dana investor institusional lebih deras.'
+  },
+  {
+    id: 'distressed_leverage',
+    name: 'Aggressive Leverage & Distressed',
+    icon: '🔥',
+    minLevel: 3,
+    mgmtFeeHourly: 0.0055,
+    perfYield: 0.052,
+    ownYield: 0.068,
+    volatility: 0.45,
+    aumGrowthMult: 2.1,
+    riskLabel: 'Agresif • Alpha Maksimal',
+    desc: 'Memburu aset bernilai terdiskon dengan leverage tinggi untuk mendulang imbal hasil spektakuler.'
+  }
+];
+
+// Jenjang Skala & Pertumbuhan Investor Bisnis Hedge Fund
+const HEDGE_FUND_LEVELS = [
+  { level: 1, title: 'Boutique Alpha Fund', icon: '🌱', baseAumGrowth: 3500000000, requiredNextAum: 65000000000 },
+  { level: 2, title: 'Multi-Strategy Capital', icon: '📊', baseAumGrowth: 10000000000, requiredNextAum: 180000000000 },
+  { level: 3, title: 'Institutional Quant Fund', icon: '⚡', baseAumGrowth: 28000000000, requiredNextAum: 500000000000 },
+  { level: 4, title: 'Global Macro Titan', icon: '🏛️', baseAumGrowth: 75000000000, requiredNextAum: 1400000000000 },
+  { level: 5, title: 'Sovereign Alpha Syndicate', icon: '💎', baseAumGrowth: 200000000000, requiredNextAum: 4000000000000 },
+  { level: 6, title: 'Apex Global Capital Empire', icon: '👑', baseAumGrowth: 550000000000, requiredNextAum: 10000000000000 }
+];

@@ -112,6 +112,14 @@ Object.assign(GameEngine.prototype, {
       if (sub) {
         document.getElementById('found-biz-name-input').value = `${sub.name}`;
       }
+      const list = document.getElementById('found-biz-subtypes-list');
+      if (list) {
+        list.querySelectorAll('label').forEach(lbl => {
+          const radio = lbl.querySelector('input[type="radio"]');
+          const isChecked = radio && radio.value === subId;
+          lbl.className = `flex items-center justify-between p-2.5 rounded-xl border ${isChecked ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 bg-slate-950'} cursor-pointer transition`;
+        });
+      }
     }
   },
 
@@ -136,7 +144,7 @@ Object.assign(GameEngine.prototype, {
     document.getElementById('found-biz-cost-display').innerText = this.formatMoney(cost);
     document.getElementById('found-biz-rev-display').innerText = sector.isFleet
       ? 'Tergantung Pembelian Armada'
-      : (sector.isBank ? 'Bunga Dinamis' : (sector.isTech ? 'Honor Proyek & Beban Gaji' : (sector.isAirline ? 'Tergantung Rute & Armada' : (sector.isOil ? 'Kontrak Pasokan Migas' : (sector.isMining ? 'Kontrak Suplai Mineral' : `+${this.formatMoney(rev)}/jam`)))));
+      : (sector.isBank ? 'Bunga Dinamis' : (sector.isTech ? 'Honor Proyek & Beban Gaji' : (sector.isHedgeFund ? 'Fee & Alpha AUM Dinamis' : (sector.isAirline ? 'Tergantung Rute & Armada' : (sector.isOil ? 'Kontrak Pasokan Migas' : (sector.isMining ? 'Kontrak Suplai Mineral' : `+${this.formatMoney(rev)}/jam`))))));
   },
 
   closeFoundBizModal() {
@@ -191,6 +199,11 @@ Object.assign(GameEngine.prototype, {
       customerDeposits: sector.isBank ? (sector.initialCustomerDeposits || 1500000000) : 0,
       depositRate: sector.isBank ? (sector.depositRate || 5.0) : 0,
       creditRate: sector.isBank ? (sector.creditRate || 11.5) : 0,
+      securities: sector.isBank ? { active: false, level: 0, foundingInProgress: null, upgradeInProgress: null } : undefined,
+      ownCapital: sector.isHedgeFund ? (sector.initialOwnCapital || 15000000000) : 0,
+      investorAum: sector.isHedgeFund ? (sector.initialInvestorAum || 25000000000) : 0,
+      strategyId: sector.isHedgeFund ? 'arbitrage' : undefined,
+      marketAlpha: sector.isHedgeFund ? 1.0 : undefined,
       workstations: sector.isTech ? 15 : 0,
       employees: sector.isTech ? { dev: 4, lead: 1, designer: 4, tester: 2 } : null,
       activeProject: null,
@@ -315,18 +328,21 @@ Object.assign(GameEngine.prototype, {
 
   getBankDepositGrowthRate(biz) {
     const lvl = biz.level || 1;
-    const depRate = biz.depositRate || 5.0; // Benchmark suku bunga simpanan perbankan ~4.0%
-    const rateMultiplier = Math.max(0.2, Math.min(2.5, depRate / 4.0));
+    const depRate = biz.depositRate || 5.0; // Benchmark suku bunga simpanan perbankan ~3.5%
+    const rateMultiplier = Math.max(0.3, Math.min(3.0, depRate / 3.5));
     const baseGrowthByLevel = {
-      1: 85000000,       // ~Rp 85 Juta / jam
-      2: 280000000,      // ~Rp 280 Juta / jam
-      3: 950000000,      // ~Rp 950 Juta / jam
-      4: 3200000000,     // ~Rp 3.2 Miliar / jam
-      5: 9500000000,     // ~Rp 9.5 Miliar / jam
-      6: 28000000000     // ~Rp 28 Miliar / jam
+      1: 600000000,       // ~Rp 600 Juta / jam dasar
+      2: 2000000000,      // ~Rp 2 Miliar / jam dasar
+      3: 6500000000,      // ~Rp 6,5 Miliar / jam dasar
+      4: 20000000000,     // ~Rp 20 Miliar / jam dasar
+      5: 60000000000,     // ~Rp 60 Miliar / jam dasar
+      6: 180000000000     // ~Rp 180 Miliar / jam dasar
     };
-    const baseGrowth = baseGrowthByLevel[lvl] || Math.round(28000000000 * Math.pow(2.2, lvl - 6));
-    return Math.round(baseGrowth * rateMultiplier);
+    const baseGrowth = baseGrowthByLevel[lvl] || Math.round(180000000000 * Math.pow(2.4, lvl - 6));
+    const secSynergy = (biz.securities && biz.securities.active)
+      ? (1 + ((typeof BANK_SECURITIES_CONFIG !== 'undefined' && BANK_SECURITIES_CONFIG.DPK_GROWTH_SYNERGY_BONUS) || 0.25))
+      : 1;
+    return Math.round(baseGrowth * rateMultiplier * secSynergy);
   },
 
   getBankRequiredCustomerDeposits(level) {
@@ -339,6 +355,61 @@ Object.assign(GameEngine.prototype, {
       6: 2000000000000  // Level 6 -> 7: Butuh Rp 2 Triliun DPK Nasabah
     };
     return requirements[level] || Math.round(2000000000000 * Math.pow(2.5, level - 6));
+  },
+
+  getBankSecuritiesStatus(biz) {
+    const cfg = typeof BANK_SECURITIES_CONFIG !== 'undefined' ? BANK_SECURITIES_CONFIG : {
+      REQUIRED_DPK: 100000000000,
+      REQUIRED_STOCK_VALUE: 25000000000,
+      FOUNDING_COST: 10000000000,
+      LICENSING_DURATION_SEC: 45,
+      STAGES: []
+    };
+    if (!biz.securities) {
+      biz.securities = { active: false, level: 0, foundingInProgress: null, upgradeInProgress: null };
+    }
+    const custDep = this.getBankCustomerDeposits(biz);
+    const stockVal = this.getTotalStockPortfolioValue();
+    const dpkMet = custDep >= cfg.REQUIRED_DPK;
+    const stockMet = stockVal >= cfg.REQUIRED_STOCK_VALUE;
+    const isActive = !!biz.securities.active;
+    const secLevel = isActive ? (biz.securities.level || 1) : 0;
+    const stage = isActive ? (cfg.STAGES.find(s => s.level === secLevel) || cfg.STAGES[0]) : null;
+    const nextStage = isActive ? (cfg.STAGES.find(s => s.level === secLevel + 1) || null) : cfg.STAGES[0];
+    return {
+      cfg,
+      isActive,
+      isLicensing: !!biz.securities.foundingInProgress,
+      isUpgrading: !!biz.securities.upgradeInProgress,
+      secLevel,
+      stage,
+      nextStage,
+      custDep,
+      stockVal,
+      reqDpk: cfg.REQUIRED_DPK,
+      reqStock: cfg.REQUIRED_STOCK_VALUE,
+      foundingCost: cfg.FOUNDING_COST,
+      dpkMet,
+      stockMet,
+      canOpen: !isActive && !biz.securities.foundingInProgress && dpkMet && stockMet
+    };
+  },
+
+  getHedgeFundAumGrowthRate(biz) {
+    const lvl = biz.level || 1;
+    const levels = typeof HEDGE_FUND_LEVELS !== 'undefined' ? HEDGE_FUND_LEVELS : [];
+    const tier = levels.find(t => t.level === lvl);
+    const baseGrowth = tier ? tier.baseAumGrowth : Math.round(550000000000 * Math.pow(2.3, lvl - 6));
+    const strategies = typeof HEDGE_FUND_STRATEGIES !== 'undefined' ? HEDGE_FUND_STRATEGIES : [];
+    const strat = strategies.find(s => s.id === (biz.strategyId || 'arbitrage')) || { aumGrowthMult: 1.0 };
+    return Math.round(baseGrowth * (strat.aumGrowthMult || 1.0));
+  },
+
+  getHedgeFundRequiredAum(level) {
+    const levels = typeof HEDGE_FUND_LEVELS !== 'undefined' ? HEDGE_FUND_LEVELS : [];
+    const tier = levels.find(t => t.level === level);
+    if (tier) return tier.requiredNextAum;
+    return Math.round(10000000000000 * Math.pow(2.5, level - 6));
   },
 
   getGarageUpgradeDuration(biz) {
@@ -394,6 +465,18 @@ Object.assign(GameEngine.prototype, {
         window.sound.playError();
         const growthRate = this.getBankDepositGrowthRate(biz);
         this.showToast(`⚠️ Syarat ekspansi bank belum terpenuhi! Bank Anda membutuhkan dana simpanan nasabah minimal ${this.formatMoney(requiredDeposits)} (Saat ini: ${this.formatMoney(currentDeposits)}). Simpanan nasabah bertambah otomatis +${this.formatCompact(growthRate)}/jam. Naikkan suku bunga simpanan agar lebih cepat!`, 'error');
+        return;
+      }
+    }
+
+    // Khusus Bisnis Hedge Fund: Syarat Total AUM Kelolaan
+    if (biz.sectorId === 'hedge_fund') {
+      const totalAum = (biz.ownCapital || 0) + (biz.investorAum || 0);
+      const reqAum = this.getHedgeFundRequiredAum(biz.level);
+      if (totalAum < reqAum) {
+        window.sound.playError();
+        const aumGrowth = this.getHedgeFundAumGrowthRate(biz);
+        this.showToast(`⚠️ Syarat ekspansi Hedge Fund belum terpenuhi! Total AUM harus mencapai ${this.formatMoney(reqAum)} (Saat ini: ${this.formatMoney(totalAum)}). Dana investor bertambah +${this.formatCompact(aumGrowth)}/jam atau setor modal sendiri!`, 'error');
         return;
       }
     }
@@ -777,7 +860,7 @@ Object.assign(GameEngine.prototype, {
     depVal.innerText = `${(b.depositRate || 5.0).toFixed(1)}%`;
     credVal.innerText = `${(b.creditRate || 11.5).toFixed(1)}%`;
 
-    const profit = this.calculateBankProfit(b);
+    const profit = this.calculateBankProfit(b) + this.calculateBankSecuritiesRevenue(b);
     const profitEl = document.getElementById('bank-projected-profit');
     profitEl.innerText = `${profit >= 0 ? '+' : ''}${this.formatMoney(profit)}/jam`;
     profitEl.className = `text-sm font-bold ${profit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
@@ -790,6 +873,153 @@ Object.assign(GameEngine.prototype, {
     if (modal) modal.classList.add('hidden');
     this.saveGame();
     this.render();
+  },
+
+  // === FITUR ANAK USAHA SEKURITAS BANK ===
+
+  openBankSecurities(instanceId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'bank') return;
+
+    const status = this.getBankSecuritiesStatus(biz);
+    if (status.isActive) {
+      this.showToast('Anak usaha sekuritas sudah aktif beroperasi!', 'info');
+      return;
+    }
+    if (status.isLicensing) {
+      const remSec = Math.max(0, Math.ceil((biz.securities.foundingInProgress.endTime - Date.now()) / 1000));
+      this.showToast(`Izin pendirian sekuritas sedang diproses OJK & BEI! Tersisa ${this.formatDuration(remSec)}.`, 'warning');
+      return;
+    }
+    if (!status.dpkMet) {
+      window.sound.playError();
+      this.showToast(`⚠️ DPK Bank belum mencukupi! Minimal ${this.formatCompact(status.reqDpk)} (Saat ini: ${this.formatCompact(status.custDep)}).`, 'error');
+      return;
+    }
+    if (!status.stockMet) {
+      window.sound.playError();
+      this.showToast(`⚠️ Nilai portofolio saham Anda belum mencukupi! Minimal ${this.formatCompact(status.reqStock)} (Saat ini: ${this.formatCompact(status.stockVal)}). Beli saham di menu Investasi!`, 'error');
+      return;
+    }
+    if (this.state.cash < status.foundingCost) {
+      window.sound.playError();
+      this.showToast(`Kas tunai tidak cukup untuk modal disetor pendirian sekuritas (${this.formatCompact(status.foundingCost)})!`, 'error');
+      return;
+    }
+
+    const durSec = status.cfg.LICENSING_DURATION_SEC || 45;
+    const now = Date.now();
+    this.state.cash -= status.foundingCost;
+    biz.securities.foundingInProgress = {
+      startTime: now,
+      endTime: now + durSec * 1000
+    };
+
+    window.sound.playUpgrade();
+    this.showToast(`📊 Pengajuan izin Anak Usaha Sekuritas ke OJK & BEI dimulai! Estimasi selesai: ${this.formatDuration(durSec)}.`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  upgradeBankSecurities(instanceId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'bank') return;
+
+    const status = this.getBankSecuritiesStatus(biz);
+    if (!status.isActive || !status.nextStage) {
+      this.showToast('Anak usaha sekuritas telah mencapai tingkat institusional tertinggi!', 'info');
+      return;
+    }
+    if (status.isUpgrading) {
+      const remSec = Math.max(0, Math.ceil((biz.securities.upgradeInProgress.endTime - Date.now()) / 1000));
+      this.showToast(`Ekspansi sekuritas sedang berlangsung! Tersisa ${this.formatDuration(remSec)}.`, 'warning');
+      return;
+    }
+    if (this.state.cash < status.nextStage.upgradeCost) {
+      window.sound.playError();
+      this.showToast(`Kas tunai tidak cukup untuk ekspansi sekuritas! Butuh ${this.formatCompact(status.nextStage.upgradeCost)}.`, 'error');
+      return;
+    }
+
+    const durSec = status.nextStage.upgradeDuration || 60;
+    const now = Date.now();
+    this.state.cash -= status.nextStage.upgradeCost;
+    biz.securities.upgradeInProgress = {
+      targetLevel: status.nextStage.level,
+      startTime: now,
+      endTime: now + durSec * 1000
+    };
+
+    window.sound.playUpgrade();
+    this.showToast(`📈 Ekspansi Anak Usaha Sekuritas ke Level ${status.nextStage.level} dimulai! Estimasi: ${this.formatDuration(durSec)}.`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  // === FITUR PERUSAHAAN HEDGE FUND GLOBAL ===
+
+  setHedgeFundStrategy(instanceId, strategyId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'hedge_fund') return;
+    if (typeof HEDGE_FUND_STRATEGIES === 'undefined') return;
+
+    const strat = HEDGE_FUND_STRATEGIES.find(s => s.id === strategyId);
+    if (!strat) return;
+
+    if ((biz.level || 1) < strat.minLevel) {
+      window.sound.playError();
+      this.showToast(`Strategi "${strat.name}" membutuhkan Hedge Fund Level ${strat.minLevel}!`, 'error');
+      return;
+    }
+
+    biz.strategyId = strat.id;
+    const swing = (Math.random() - 0.45) * strat.volatility * 1.4;
+    biz.marketAlpha = Number(Math.max(0.70, Math.min(1.50, 1.0 + swing)).toFixed(2));
+
+    window.sound.playClick();
+    this.showToast(`${strat.icon} Strategi Hedge Fund diubah ke "${strat.name}"!`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  addHedgeFundCapital(instanceId, amount) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'hedge_fund') return;
+    if (this.state.cash < amount) {
+      window.sound.playError();
+      this.showToast(`Uang tunai tidak cukup untuk setor modal (${this.formatCompact(amount)})!`, 'error');
+      return;
+    }
+
+    this.state.cash -= amount;
+    biz.ownCapital = (biz.ownCapital || 0) + amount;
+    window.sound.playCash();
+    this.showToast(`Berhasil menyetor modal sendiri +${this.formatCompact(amount)} ke Hedge Fund!`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  withdrawHedgeFundCapital(instanceId, amount) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'hedge_fund') return;
+    const curOwn = biz.ownCapital || 0;
+    if (curOwn < amount) {
+      window.sound.playError();
+      this.showToast('Modal sendiri (GP Capital) di Hedge Fund tidak mencukupi!', 'error');
+      return;
+    }
+
+    biz.ownCapital = curOwn - amount;
+    this.state.cash += amount;
+    window.sound.playCash();
+    this.showToast(`Berhasil menarik modal ${this.formatCompact(amount)} ke kas tunai!`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
   },
 
   // === FITUR STUDIO GAME & SOFTWARE HOUSE ===

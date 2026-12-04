@@ -20,11 +20,7 @@ Object.assign(GameEngine.prototype, {
     }
 
     // Stocks
-    for (const [sym, st] of Object.entries(this.state.stocks)) {
-      if (st.shares > 0 && this.stockPrices[sym]) {
-        nw += st.shares * this.stockPrices[sym];
-      }
-    }
+    nw += this.getTotalStockPortfolioValue();
 
     // Crypto
     for (const [sym, cr] of Object.entries(this.state.crypto)) {
@@ -55,9 +51,9 @@ Object.assign(GameEngine.prototype, {
       }
     }
 
-    // Residence (Tempat Tinggal Mewah)
-    const resLevel = this.state.residenceLevel || 1;
-    if (typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[resLevel - 1]) {
+    // Residence (Tempat Tinggal Mewah) - hanya dihitung jika sudah dibeli (level >= 1)
+    const resLevel = this.state.residenceLevel || 0;
+    if (resLevel > 0 && typeof RESIDENCE_TIERS !== 'undefined' && RESIDENCE_TIERS[resLevel - 1]) {
       nw += RESIDENCE_TIERS[resLevel - 1].price || 0;
     }
 
@@ -115,8 +111,22 @@ Object.assign(GameEngine.prototype, {
       val += (biz.warehouseCapacity || 2) * 250000000;
     }
 
-    if (sector.isBank && biz.vault) {
-      val += biz.vault;
+    if (sector.isBank) {
+      if (biz.vault) val += biz.vault;
+      if (biz.securities && biz.securities.active && typeof BANK_SECURITIES_CONFIG !== 'undefined') {
+        let secVal = BANK_SECURITIES_CONFIG.FOUNDING_COST;
+        const secLvl = biz.securities.level || 1;
+        BANK_SECURITIES_CONFIG.STAGES.forEach(st => {
+          if (st.level <= secLvl && st.upgradeCost) secVal += st.upgradeCost * 0.9;
+        });
+        val += secVal;
+      }
+    }
+
+    if (sector.isHedgeFund || biz.sectorId === 'hedge_fund') {
+      const ownCap = typeof biz.ownCapital === 'number' ? biz.ownCapital : 15000000000;
+      const invAum = typeof biz.investorAum === 'number' ? biz.investorAum : 25000000000;
+      val += ownCap + Math.round(invAum * 0.15);
     }
 
     if ((sector.isTech || biz.sectorId === 'tech') && biz.workstations) {
@@ -457,6 +467,12 @@ Object.assign(GameEngine.prototype, {
       return Math.round(sub.revenue * Math.pow(1.25, biz.level - 1));
     }
 
+    // 1b. Bisnis Restoran & Kuliner (Keluarga, Bistro, Restoran Mewah)
+    if (biz.sectorId === 'restaurant') {
+      const sub = sector.subtypes.find(st => st.id === biz.subTypeId) || sector.subtypes[0];
+      return Math.round(sub.revenue * Math.pow(1.35, biz.level - 1));
+    }
+
     // 2. Taksi & Ojol (Dihitung dari armada kendaraan aktif)
     if (sector.isFleet) {
       let fleetRev = 0;
@@ -510,14 +526,19 @@ Object.assign(GameEngine.prototype, {
       return rev;
     }
 
-    // 5. Bank Komersial
+    // 5. Bank Komersial (+ Anak Usaha Sekuritas jika aktif)
     if (sector.isBank) {
-      return this.calculateBankProfit(biz);
+      return this.calculateBankProfit(biz) + this.calculateBankSecuritiesRevenue(biz);
     }
 
     // 6. Studio Game & Software House (Beban Rutin Gaji Karyawan)
     if (sector.isTech || biz.sectorId === 'tech') {
       return -this.getTechHourlySalaries(biz);
+    }
+
+    // 6b. Perusahaan Hedge Fund Global
+    if (sector.isHedgeFund || biz.sectorId === 'hedge_fund') {
+      return this.calculateHedgeFundProfit(biz).totalProfit;
     }
 
     // 7. Maskapai Penerbangan Komersial (Rute Antarnegara & Armada Pesawat)
@@ -554,5 +575,66 @@ Object.assign(GameEngine.prototype, {
     const depositExpense = customerDeposits * (depRate / 100) / 12;
 
     return Math.round(creditIncome - depositExpense);
+  },
+
+  getTotalStockPortfolioValue() {
+    let total = 0;
+    if (!this.state || !this.state.stocks) return 0;
+    for (const [sym, st] of Object.entries(this.state.stocks)) {
+      if (st && st.shares > 0 && this.stockPrices && this.stockPrices[sym]) {
+        total += st.shares * this.stockPrices[sym];
+      }
+    }
+    return Math.round(total);
+  },
+
+  calculateBankSecuritiesBreakdown(bankState) {
+    if (!bankState || !bankState.securities || !bankState.securities.active || typeof BANK_SECURITIES_CONFIG === 'undefined') {
+      return { baseFee: 0, dpkFee: 0, stockFee: 0, total: 0, stage: null };
+    }
+    const secLvl = bankState.securities.level || 1;
+    const stage = BANK_SECURITIES_CONFIG.STAGES.find(s => s.level === secLvl) || BANK_SECURITIES_CONFIG.STAGES[0];
+    const custDep = this.getBankCustomerDeposits(bankState);
+    const stockVal = this.getTotalStockPortfolioValue();
+
+    const baseFee = stage.baseRevenue || 0;
+    const dpkFee = Math.round(custDep * (stage.dpkRate || 0));
+    const stockFee = Math.round(stockVal * (stage.stockRate || 0));
+    const total = baseFee + dpkFee + stockFee;
+    return { baseFee, dpkFee, stockFee, total, stage };
+  },
+
+  calculateBankSecuritiesRevenue(bankState) {
+    return this.calculateBankSecuritiesBreakdown(bankState).total;
+  },
+
+  calculateHedgeFundProfit(biz) {
+    const ownCapital = typeof biz.ownCapital === 'number' ? biz.ownCapital : 15000000000;
+    const investorAum = typeof biz.investorAum === 'number' ? biz.investorAum : 25000000000;
+    const totalAum = ownCapital + investorAum;
+    const strategies = typeof HEDGE_FUND_STRATEGIES !== 'undefined' ? HEDGE_FUND_STRATEGIES : [];
+    const strategy = strategies.find(s => s.id === (biz.strategyId || 'arbitrage')) || strategies[0] || {
+      id: 'arbitrage', name: 'Market Neutral', mgmtFeeHourly: 0.0035, perfYield: 0.020, ownYield: 0.028, volatility: 0.08
+    };
+    const alpha = typeof biz.marketAlpha === 'number' ? biz.marketAlpha : 1.0;
+    const levelScale = 1 + ((biz.level || 1) - 1) * 0.12;
+
+    const mgmtFee = Math.round(investorAum * strategy.mgmtFeeHourly);
+    const grossLpGain = investorAum * strategy.perfYield * alpha * levelScale;
+    const perfFee = Math.max(0, Math.round(grossLpGain * 0.20));
+    const ownReturn = Math.round(ownCapital * strategy.ownYield * alpha * levelScale);
+    const totalProfit = mgmtFee + perfFee + ownReturn;
+
+    return {
+      mgmtFee,
+      perfFee,
+      ownReturn,
+      totalProfit,
+      totalAum,
+      ownCapital,
+      investorAum,
+      strategy,
+      alpha
+    };
   }
 });
