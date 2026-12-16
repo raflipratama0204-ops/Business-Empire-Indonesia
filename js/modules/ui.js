@@ -380,10 +380,12 @@ Object.assign(GameEngine.prototype, {
       } else if (isTech) {
         revText = rawRev < 0 ? `-${this.formatCompact(Math.abs(rawRev))}/j (Gaji)` : 'Honor Proyek';
       } else if (isAirline && airlineStats) {
-        if (airlineStats.operatingRoutesCount === 0 || airlineStats.operatingPlanesCount === 0) {
-          revText = '<span class="text-rose-400 font-bold">0/j (Grounded)</span>';
-        } else {
+        if (airlineStats.operatingRoutesCount > 0 && airlineStats.grossRevenue > 0) {
           revText = `+${this.formatCompact(airlineStats.grossRevenue)}/j (Tiket)`;
+        } else if (airlineStats.groundedPlanesCount > 0 || airlineStats.inMaintenancePlanesCount > 0) {
+          revText = '<span class="text-rose-400 font-bold">0/j (Maintenance/Grounded)</span>';
+        } else {
+          revText = '<span class="text-amber-400 font-bold">0/j (Belum Terbang)</span>';
         }
       } else {
         revText = `${rawRev >= 0 ? '+' : ''}${this.formatCompact(rawRev)}/jam`;
@@ -403,7 +405,7 @@ Object.assign(GameEngine.prototype, {
         const salaries = this.getTechHourlySalaries(biz);
         statusInfo = `${totalEmpl}/${biz.workstations || 15} Karyawan • Gaji: -${this.formatCompact(salaries)}/j`;
       } else if (isAirline && airlineStats) {
-        statusInfo = `${airlineStats.operatingPlanesCount}/${airlineStats.totalPlanes} Pesawat Terbang • ${airlineStats.openRoutesCount} Rute Internasional`;
+        statusInfo = `${airlineStats.operatingPlanesCount}/${airlineStats.totalPlanes} Pesawat • ${airlineStats.unlockedContinentsCount}/7 Benua • ${airlineStats.launchedAirportsCount}/${airlineStats.rentedAirportsCount} Rute`;
       } else if (isOil) {
         const oilStats = this.getOilProductionStats(biz);
         const signedContracts = (biz.contracts || []).length;
@@ -621,19 +623,43 @@ Object.assign(GameEngine.prototype, {
             </div>
           ` : ''}
 
-          ${biz.routeUnlockInProgress ? `
-            <div class="px-3 pt-2">
-              <div class="p-2 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-between text-[11px] mb-1">
-                <span class="text-blue-300 font-bold flex items-center gap-1">
-                  <span class="upgrade-pulsing-badge">🛫</span> Izin Rute: ${biz.routeUnlockInProgress.destination}
-                </span>
-                <span class="font-mono font-bold text-blue-400" data-biz-timer="${biz.routeUnlockInProgress.endTime}">...</span>
+          ${isAirline && biz.airportSignings && Object.keys(biz.airportSignings).length > 0 ? (() => {
+            const firstSign = Object.values(biz.airportSignings)[0];
+            const ap = typeof AIRLINE_AIRPORTS_CATALOG !== 'undefined' ? AIRLINE_AIRPORTS_CATALOG.find(a => a.id === firstSign.airportId) : null;
+            const totalSign = Object.keys(biz.airportSignings).length;
+            return `
+              <div class="px-3 pt-2">
+                <div class="p-2 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-between text-[11px] mb-1">
+                  <span class="text-blue-300 font-bold flex items-center gap-1">
+                    <span class="upgrade-pulsing-badge">📝</span> Contract Signing: ${ap ? `${ap.code} (${ap.city})` : firstSign.airportId}${totalSign > 1 ? ` (+${totalSign - 1})` : ''}
+                  </span>
+                  <span class="font-mono font-bold text-blue-400" data-biz-timer="${firstSign.endTime}">...</span>
+                </div>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div class="h-full bg-gradient-to-r from-blue-500 to-indigo-500 progress-striped rounded-full" data-biz-progress data-biz-start="${firstSign.startTime}" data-biz-end="${firstSign.endTime}"></div>
+                </div>
               </div>
-              <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                <div class="h-full bg-gradient-to-r from-blue-500 to-indigo-500 progress-striped rounded-full" data-biz-progress data-biz-start="${biz.routeUnlockInProgress.startTime}" data-biz-end="${biz.routeUnlockInProgress.endTime}"></div>
+            `;
+          })() : ''}
+
+          ${isAirline && Array.isArray(biz.planes) && biz.planes.some(p => p.maintenanceInProgress) ? (() => {
+            const mPlane = biz.planes.find(p => p.maintenanceInProgress);
+            const prog = mPlane.maintenanceInProgress;
+            const mod = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === mPlane.modelId) : null;
+            return `
+              <div class="px-3 pt-2">
+                <div class="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-[11px] mb-1">
+                  <span class="text-amber-300 font-bold flex items-center gap-1">
+                    <span class="upgrade-pulsing-badge">🔧</span> Maintenance: ${mod ? mod.name : 'Pesawat'}
+                  </span>
+                  <span class="font-mono font-bold text-amber-400" data-biz-timer="${prog.endTime}">...</span>
+                </div>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div class="h-full bg-amber-400 progress-striped rounded-full" data-biz-progress data-biz-start="${prog.startTime}" data-biz-end="${prog.endTime}"></div>
+                </div>
               </div>
-            </div>
-          ` : ''}
+            `;
+          })() : ''}
 
           ${biz.contractSigningInProgress ? `
             <div class="px-3 pt-2">
@@ -2601,200 +2627,381 @@ Object.assign(GameEngine.prototype, {
       `;
     }
 
-    // DETAIL: MASKAPAI PENERBANGAN KOMERSIAL (AIRLINE)
+    // DETAIL: MASKAPAI PENERBANGAN KOMERSIAL (AIRLINE PER BENUA)
     else if (sector.isAirline || biz.sectorId === 'airline') {
       if (!['routes', 'fleet', 'maintenance'].includes(this.detailSubTab)) {
         this.detailSubTab = 'routes';
       }
 
       const stats = this.getAirlineOperatingStats(biz);
-      const isRouteUnlocking = !!biz.routeUnlockInProgress;
+      const continents = typeof AIRLINE_CONTINENTS !== 'undefined' ? AIRLINE_CONTINENTS : [];
+      const airportsCatalog = typeof AIRLINE_AIRPORTS_CATALOG !== 'undefined' ? AIRLINE_AIRPORTS_CATALOG : [];
+      const unlockedContinents = biz.unlockedContinents || [];
+      const rentedAirports = biz.rentedAirports || {};
+      const airportSignings = biz.airportSignings || {};
+      const maxPerCountry = typeof AIRLINE_MAX_RENTED_PER_COUNTRY !== 'undefined' ? AIRLINE_MAX_RENTED_PER_COUNTRY : 3;
+
+      if (!biz.selectedContinentId || !continents.find(c => c.id === biz.selectedContinentId)) {
+        biz.selectedContinentId = continents[0] ? continents[0].id : 'asia';
+      }
+      const activeContinent = continents.find(c => c.id === biz.selectedContinentId) || continents[0];
 
       let airlineTabContent = '';
 
-      // SUB-TAB 1: RUTE PENERBANGAN INTERNASIONAL
+      // SUB-TAB 1: BENUA, LISENSI, RENT BANDARA & LAUNCH FLIGHT
       if (this.detailSubTab === 'routes') {
-        let routeUnlockBannerHtml = '';
-        if (isRouteUnlocking) {
-          const remSec = Math.max(0, Math.ceil((biz.routeUnlockInProgress.endTime - Date.now()) / 1000));
-          const startTime = biz.routeUnlockInProgress.startTime || Date.now();
-          const endTime = biz.routeUnlockInProgress.endTime || (Date.now() + 1000);
-          const progress = Math.min(100, Math.max(0, ((Date.now() - startTime) / (endTime - startTime)) * 100));
-
-          routeUnlockBannerHtml = `
-            <div class="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/40 text-xs shadow-lg space-y-2 mb-3">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-blue-300 flex items-center gap-1.5">
-                  <span class="upgrade-pulsing-badge">🛫</span> Negosiasi Hak Slot Terbang Sedang Berjalan
-                </span>
-                <span data-biz-timer="${biz.routeUnlockInProgress.endTime}" class="font-mono font-bold text-blue-400">
-                  ${this.formatDuration(remSec)}
-                </span>
-              </div>
-              <div class="bg-slate-950/70 p-2.5 rounded-xl border border-blue-500/20 flex items-center justify-between text-xs">
-                <div>
-                  <div class="font-bold text-white">${biz.routeUnlockInProgress.destination}</div>
-                  <div class="text-[10px] text-slate-400">Verifikasi dokumen kelaikan & slot pendaratan bandara tujuan</div>
-                </div>
-                <span class="text-blue-400 font-bold text-[10px] uppercase">Otoritas Penerbangan</span>
-              </div>
-              <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                <div data-biz-progress data-biz-start="${startTime}" data-biz-end="${endTime}" class="h-full bg-gradient-to-r from-blue-500 to-indigo-500 progress-striped rounded-full" style="width: ${progress}%"></div>
-              </div>
-            </div>
-          `;
-        }
-
-        // Render Catalog of 10 Routes
-        const routesListHtml = AIRLINE_ROUTES_CATALOG.map((route, idx) => {
-          const isOpen = (biz.routes || []).includes(route.id);
-          const catInfo = AIRCRAFT_CATEGORIES[route.requiredCategory] || { name: route.requiredCategory, shortName: route.requiredCategory, icon: '✈️' };
-
-          // Detail for open route
-          const rDetail = stats.routeDetails.find(rd => rd.route.id === route.id);
-
-          // Planes matching category
-          const planes = biz.planes || [];
-          const matchingPlanes = planes.filter(p => {
-            const m = AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId);
-            return m && m.category === route.requiredCategory;
-          });
-          const usedMatchingCount = (biz.routes || []).filter(rId => {
-            const r = AIRLINE_ROUTES_CATALOG.find(x => x.id === rId);
-            return r && r.requiredCategory === route.requiredCategory;
-          }).length;
-          const hasAvailablePlane = matchingPlanes.length > usedMatchingCount;
-          const canAffordUnlock = this.state.cash >= route.unlockCost;
-
-          if (isOpen) {
-            const plane = rDetail ? rDetail.plane : null;
-            const planeModel = plane ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === plane.modelId) : null;
-            const isOperating = rDetail && rDetail.isOperating;
-            const isGrounded = rDetail && rDetail.reason === 'grounded';
-
-            return `
-              <div class="glass-panel p-3.5 rounded-2xl border ${isOperating ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-rose-500/40 bg-rose-500/5'} space-y-2.5 transition">
-                <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
-                  <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                    <span class="text-2xl sm:text-3xl shrink-0">${route.flag}</span>
-                    <div class="min-w-0 flex-1">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <h5 class="font-black text-white text-xs truncate">${idx + 1}. ${route.destination}</h5>
-                        <span class="text-[9px] px-1.5 py-0.5 rounded-full font-black shrink-0 ${isOperating ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'}">
-                          ${isOperating ? '🟢 Mengudara' : (isGrounded ? '🔴 Grounded' : '⚠️ Tanpa Pesawat')}
-                        </span>
-                      </div>
-                      <div class="text-[10px] text-slate-400 truncate">Jarak: ${route.distanceKm.toLocaleString('id-ID')} km • CGK ⇄ ${route.destination.split('(')[1]?.split(')')[0] || 'DEST'}</div>
-                    </div>
-                  </div>
-                  <div class="flex items-center justify-between sm:flex-col sm:items-end border-t border-slate-800/60 sm:border-0 pt-1.5 sm:pt-0">
-                    <div class="text-xs font-mono font-black ${isOperating ? 'text-emerald-400' : 'text-rose-400'}">
-                      ${isOperating ? '+' + this.formatMoney(route.hourlyRevenue) + '/jam' : 'Rp 0/jam'}
-                    </div>
-                    <div class="text-[10px] text-slate-400">${isOperating ? 'Omzet Tiket & Kargo' : 'Pesawat Tidak Terbang'}</div>
-                  </div>
-                </div>
-
-                <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between text-xs">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xl">${planeModel ? planeModel.icon : '❓'}</span>
-                    <div>
-                      <div class="font-bold text-white text-[11px]">${planeModel ? planeModel.name : 'Belum Ditugaskan'}</div>
-                      <div class="text-[10px] text-slate-400">Kapasitas: ${planeModel ? planeModel.capacity + ' Kursi' : '-'} • Syarat: ${catInfo.name}</div>
-                    </div>
-                  </div>
-                  ${isGrounded ? `
-                    <button onclick="game.payAirlineMaintenance('${biz.instanceId}')" class="btn-press px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] shadow-sm">
-                      🔧 Bayar Perawatan
-                    </button>
-                  ` : ''}
-                </div>
-              </div>
-            `;
-          }
-
-          // Rute Belum Dibuka
-          let actionBtnHtml = '';
-          if (isRouteUnlocking) {
-            actionBtnHtml = `
-              <button disabled class="w-full py-2.5 rounded-xl bg-slate-800 text-slate-500 font-bold text-xs cursor-not-allowed border border-slate-700/50">
-                Sedang Mengurus Izin Rute Lain
-              </button>
-            `;
-          } else if (matchingPlanes.length === 0) {
-            actionBtnHtml = `
-              <button onclick="game.setDetailSubTab('fleet')" class="btn-press w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs border border-amber-500/30 flex items-center justify-center gap-1.5">
-                <span>⚠️ Butuh Pesawat ${catInfo.shortName} (Beli di Tab Armada →)</span>
-              </button>
-            `;
-          } else if (!hasAvailablePlane) {
-            actionBtnHtml = `
-              <button onclick="game.setDetailSubTab('fleet')" class="btn-press w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs border border-amber-500/30 flex items-center justify-center gap-1.5">
-                <span>⚠️ Seluruh Pesawat ${catInfo.shortName} Terpakai (${matchingPlanes.length}/${usedMatchingCount}) (Beli Tambahan →)</span>
-              </button>
-            `;
-          } else if (!canAffordUnlock) {
-            actionBtnHtml = `
-              <button disabled class="w-full py-2.5 rounded-xl bg-slate-800 text-rose-400 font-bold text-xs cursor-not-allowed border border-rose-500/20">
-                Dana Izin Tidak Cukup (${this.formatCompact(route.unlockCost)})
-              </button>
-            `;
-          } else {
-            actionBtnHtml = `
-              <button onclick="game.unlockAirlineRoute('${biz.instanceId}', '${route.id}')" class="btn-press w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-emerald-500 hover:from-blue-500 hover:to-emerald-400 text-white font-black text-xs shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5">
-                <span>🛫 Buka Izin Rute & Terbangkan (${this.formatCompact(route.unlockCost)}) • ⏱️ ${this.formatDuration(route.durationSeconds)}</span>
-              </button>
-            `;
-          }
+        const continentTabsHtml = continents.map(cont => {
+          const isUnlocked = unlockedContinents.includes(cont.id);
+          const isSelected = activeContinent && activeContinent.id === cont.id;
+          const contAirports = airportsCatalog.filter(a => a.continentId === cont.id && !a.isOriginHub);
+          const rentedInCont = contAirports.filter(a => !!rentedAirports[a.id]).length;
+          const launchedInCont = contAirports.filter(a => rentedAirports[a.id]?.launched).length;
+          const signingInCont = contAirports.filter(a => !!airportSignings[a.id]).length;
 
           return `
-            <div class="glass-panel p-3.5 rounded-2xl border border-slate-800/80 space-y-2.5 opacity-95 hover:border-blue-500/40 transition">
-              <div class="flex items-start justify-between gap-2">
-                <div class="flex items-center gap-2.5">
-                  <span class="text-3xl">${route.flag}</span>
-                  <div>
-                    <div class="flex items-center gap-1.5">
-                      <h5 class="font-black text-white text-xs">${idx + 1}. ${route.destination}</h5>
-                      <span class="text-[9px] px-2 py-0.5 rounded-full font-bold bg-slate-800 text-slate-400">Terkunci</span>
-                    </div>
-                    <div class="text-[10px] text-slate-400">Jarak: ${route.distanceKm.toLocaleString('id-ID')} km • ${route.desc}</div>
-                  </div>
-                </div>
+            <button onclick="game.setAirlineContinent('${biz.instanceId}', '${cont.id}')" class="btn-press p-2 rounded-xl border text-left transition ${
+              isSelected
+                ? 'border-blue-400 bg-blue-500/15 shadow-md shadow-blue-500/10'
+                : (isUnlocked ? 'border-slate-800 bg-slate-950/90 hover:border-slate-700' : 'border-slate-800/70 bg-slate-950/50 opacity-85 hover:opacity-100')
+            }">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-base">${cont.icon}</span>
+                <span class="text-[9px] px-1.5 py-0.5 rounded font-black ${
+                  isUnlocked
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-slate-800 text-amber-300 border border-amber-500/30'
+                }">
+                  ${isUnlocked ? `${launchedInCont}/${contAirports.length} Terbang` : '🔒 Lisensi'}
+                </span>
               </div>
-
-              <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800/80 grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <span class="text-[10px] text-slate-400 block">Syarat Jenis Pesawat:</span>
-                  <span class="font-bold text-white text-[11px] flex items-center gap-1">
-                    <span>${catInfo.icon}</span> ${catInfo.name}
-                  </span>
-                  <span class="text-[10px] ${hasAvailablePlane ? 'text-emerald-400 font-bold' : 'text-rose-400'}">
-                    Armada Tersedia: ${matchingPlanes.length - usedMatchingCount} Unit
-                  </span>
-                </div>
-                <div class="text-right">
-                  <span class="text-[10px] text-slate-400 block">Potensi Omzet Tiket:</span>
-                  <span class="font-black text-emerald-400 font-mono">+${this.formatMoney(route.hourlyRevenue)}/jam</span>
-                  <span class="text-[10px] text-amber-400 font-mono block">Biaya Izin: ${this.formatCompact(route.unlockCost)}</span>
-                </div>
+              <div class="font-bold text-white text-[11px] mt-1 truncate">${cont.name}</div>
+              <div class="text-[9px] text-slate-400 flex items-center justify-between mt-0.5">
+                <span>${cont.totalHubs} Hubs</span>
+                ${signingInCont > 0
+                  ? `<span class="text-blue-400 font-bold animate-pulse">${signingInCont} Signing</span>`
+                  : (isUnlocked ? `<span>${rentedInCont} Sewa</span>` : `<span>${this.formatCompact(cont.licenseCost)}</span>`)}
               </div>
-
-              ${actionBtnHtml}
-            </div>
+            </button>
           `;
         }).join('');
 
+        let activeContinentHtml = '';
+        if (activeContinent) {
+          const isContUnlocked = unlockedContinents.includes(activeContinent.id);
+          const contAirports = airportsCatalog.filter(a => a.continentId === activeContinent.id);
+          const originHub = contAirports.find(a => a.isOriginHub) || airportsCatalog.find(a => a.id === activeContinent.originHubId);
+          const rentableAirports = contAirports.filter(a => !a.isOriginHub);
+
+          if (!isContUnlocked) {
+            const canAffordLic = this.state.cash >= activeContinent.licenseCost;
+            const previewHubsHtml = contAirports.map(ap => `
+              <div class="p-2 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center justify-between text-[11px]">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-base">${ap.flag}</span>
+                  <div class="min-w-0">
+                    <div class="font-bold text-white truncate">${ap.code} • ${ap.city}, ${ap.country}</div>
+                    <div class="text-[10px] text-slate-400 truncate">${ap.name}</div>
+                  </div>
+                </div>
+                ${ap.isOriginHub
+                  ? `<span class="shrink-0 px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[9px] font-black">🛫 Titik Awal</span>`
+                  : `<span class="shrink-0 text-[10px] text-emerald-400 font-mono font-bold">+${this.formatCompact(ap.hourlyRevenue)}/j</span>`}
+              </div>
+            `).join('');
+
+            activeContinentHtml = `
+              <div class="glass-panel p-4 rounded-2xl border border-amber-500/30 bg-gradient-to-b from-amber-500/5 to-transparent space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-center gap-2.5">
+                    <span class="text-3xl">${activeContinent.icon}</span>
+                    <div>
+                      <div class="flex items-center gap-1.5">
+                        <h4 class="font-black text-white text-sm">Benua ${activeContinent.name}</h4>
+                        <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-black">🔒 Terkunci</span>
+                      </div>
+                      <p class="text-[11px] text-slate-400 mt-0.5">${activeContinent.desc}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+                  <span class="text-slate-400">Titik Awal Pesawat:</span>
+                  <span class="font-bold text-blue-300">${originHub ? `${originHub.flag} ${originHub.code} (${originHub.city})` : '-'}</span>
+                </div>
+
+                <div class="space-y-1.5">
+                  <div class="text-[10px] uppercase tracking-wider font-extrabold text-slate-400">
+                    Daftar ${contAirports.length} Hub/Bandara di ${activeContinent.name}:
+                  </div>
+                  <div class="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+                    ${previewHubsHtml}
+                  </div>
+                </div>
+
+                <button onclick="game.buyAirlineContinentLicense('${biz.instanceId}', '${activeContinent.id}')" class="btn-press w-full py-3 rounded-xl font-black text-xs transition ${
+                  canAffordLic
+                    ? 'bg-gradient-to-r from-amber-500 to-emerald-400 hover:brightness-110 text-slate-950 shadow-lg shadow-amber-500/20'
+                    : 'bg-slate-800 text-rose-400 border border-rose-500/30'
+                }">
+                  📜 Beli Lisensi Benua ${activeContinent.name} (${this.formatCompact(activeContinent.licenseCost)})
+                </button>
+              </div>
+            `;
+          } else {
+            // CONTINENT IS UNLOCKED
+            const airportsListHtml = rentableAirports.map((ap, idx) => {
+              const apState = rentedAirports[ap.id];
+              const signing = airportSignings[ap.id];
+              const countryRented = stats.countryRentedCounts[ap.country] || 0;
+              const isCountryFull = countryRented >= maxPerCountry;
+              const reqPlanesText = (ap.requiredPlanes || []).map(req => {
+                const cat = AIRCRAFT_CATEGORIES[req.category] || { shortName: req.category, icon: '✈️' };
+                return `${req.count}× ${cat.icon} ${cat.shortName}`;
+              }).join(' + ');
+
+              // 1. Sedang Contract Signing
+              if (signing) {
+                const remSec = Math.max(0, Math.ceil((signing.endTime - Date.now()) / 1000));
+                const progress = Math.min(100, Math.max(0, ((Date.now() - signing.startTime) / (signing.endTime - signing.startTime)) * 100));
+                return `
+                  <div class="glass-panel p-3.5 rounded-2xl border border-blue-500/40 bg-blue-500/5 space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="text-2xl shrink-0">${ap.flag}</span>
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <h5 class="font-black text-white text-xs">${idx + 1}. ${ap.name} (${ap.code})</h5>
+                            <span class="text-[9px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 font-bold">📝 Contract Signing</span>
+                          </div>
+                          <div class="text-[10px] text-slate-400">${ap.city}, ${ap.country} • ${originHub ? originHub.code : 'HUB'} ⇄ ${ap.code} (${ap.distanceKm.toLocaleString('id-ID')} km)</div>
+                        </div>
+                      </div>
+                      <span data-biz-timer="${signing.endTime}" class="font-mono font-black text-blue-400 text-xs shrink-0">${this.formatDuration(remSec)}</span>
+                    </div>
+                    <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                      <div data-biz-progress data-biz-start="${signing.startTime}" data-biz-end="${signing.endTime}" class="h-full bg-gradient-to-r from-blue-500 to-indigo-400 progress-striped rounded-full" style="width: ${progress}%"></div>
+                    </div>
+                    <div class="text-[10px] text-slate-300">
+                      Menyelesaikan dokumen sewa bandara... Setelah selesai, lakukan <strong>Launch Flight</strong> (${reqPlanesText}) untuk mulai meraih cuan.
+                    </div>
+                  </div>
+                `;
+              }
+
+              // 2. Sudah Disewa & Sudah Launch Flight
+              if (apState && apState.launched) {
+                const rDetail = stats.routeDetails.find(rd => rd.airport.id === ap.id);
+                const isOperating = rDetail && rDetail.isOperating;
+                const reason = rDetail ? rDetail.reason : 'no_plane';
+                const assignedListHtml = (rDetail && rDetail.assignedPlanes ? rDetail.assignedPlanes : []).map(p => {
+                  const mod = AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId);
+                  const statusColor = p.maintenanceInProgress
+                    ? 'text-amber-300'
+                    : (p.isGrounded ? 'text-rose-400' : 'text-emerald-400');
+                  const statusLabel = p.maintenanceInProgress
+                    ? '🔧 Maintenance'
+                    : (p.isGrounded ? '🔴 Grounded' : '🟢 Mengudara');
+                  return `<span class="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[10px] font-semibold text-slate-200">${mod ? mod.icon + ' ' + mod.name : p.modelId} <strong class="${statusColor}">(${statusLabel})</strong></span>`;
+                }).join('');
+
+                return `
+                  <div class="glass-panel p-3.5 rounded-2xl border ${isOperating ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-rose-500/40 bg-rose-500/5'} space-y-2.5">
+                    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span class="text-2xl shrink-0">${ap.flag}</span>
+                        <div class="min-w-0 flex-1">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <h5 class="font-black text-white text-xs truncate">${idx + 1}. ${ap.name} (${ap.code})</h5>
+                            <span class="text-[9px] px-1.5 py-0.5 rounded-full font-black ${
+                              isOperating ? 'bg-emerald-500 text-slate-950' : (reason === 'maintenance' ? 'bg-amber-500 text-slate-950' : 'bg-rose-500 text-white')
+                            }">
+                              ${isOperating ? '🟢 Mengudara' : (reason === 'maintenance' ? '🔧 Maintenance' : '🔴 Grounded')}
+                            </span>
+                          </div>
+                          <div class="text-[10px] text-slate-400">${ap.city}, ${ap.country} • ${originHub ? originHub.code : 'HUB'} ⇄ ${ap.code} (${ap.distanceKm.toLocaleString('id-ID')} km)</div>
+                        </div>
+                      </div>
+                      <div class="text-right shrink-0">
+                        <div class="text-xs font-mono font-black ${isOperating ? 'text-emerald-400' : 'text-rose-400'}">
+                          ${isOperating ? `+${this.formatMoney(ap.hourlyRevenue)}/jam` : 'Rp 0/jam'}
+                        </div>
+                        <div class="text-[10px] text-slate-400">${isOperating ? 'Penerbangan Aktif' : 'Pesawat Tidak Siap'}</div>
+                      </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-1.5 pt-1">
+                      ${assignedListHtml}
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/60">
+                      ${!isOperating ? `
+                        <button onclick="game.setDetailSubTab('maintenance')" class="btn-press px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px]">
+                          🔧 Cek Maintenance Armada
+                        </button>
+                      ` : `<span class="text-[10px] text-emerald-300 font-semibold">✓ Beroperasi normal</span>`}
+                      <button onclick="game.recallAirlineFlight('${biz.instanceId}', '${ap.id}')" class="btn-press px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-bold text-[10px]">
+                        🛬 Tarik Armada
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }
+
+              // 3. Sudah Disewa (Contract Signing Selesai), Belum Launch Flight -> HARUS LAUNCH FLIGHT
+              if (apState && !apState.launched) {
+                const readiness = this.checkAirportLaunchReadiness(biz, ap);
+                const checklistHtml = readiness.details.map(d => {
+                  const cat = AIRCRAFT_CATEGORIES[d.category] || { shortName: d.category, icon: '✈️' };
+                  return `
+                    <div class="flex items-center justify-between text-[11px] p-1.5 rounded-lg ${d.met ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border border-rose-500/30 text-rose-300'}">
+                      <span>${cat.icon} ${cat.shortName} Menganggur:</span>
+                      <span class="font-mono font-bold">${d.available}/${d.needed} Unit ${d.met ? '✓' : '✗'}</span>
+                    </div>
+                  `;
+                }).join('');
+
+                return `
+                  <div class="glass-panel p-3.5 rounded-2xl border border-amber-500/50 bg-amber-500/5 space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="text-2xl shrink-0">${ap.flag}</span>
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <h5 class="font-black text-white text-xs">${idx + 1}. ${ap.name} (${ap.code})</h5>
+                            <span class="text-[9px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-black">📋 Siap Launch Flight</span>
+                          </div>
+                          <div class="text-[10px] text-slate-400">${ap.city}, ${ap.country} • ${originHub ? originHub.code : 'HUB'} ⇄ ${ap.code} (${ap.distanceKm.toLocaleString('id-ID')} km)</div>
+                        </div>
+                      </div>
+                      <div class="text-right shrink-0">
+                        <div class="text-xs font-mono font-black text-slate-400">Rp 0/jam</div>
+                        <div class="text-[10px] text-emerald-400 font-bold">Potensi: +${this.formatCompact(ap.hourlyRevenue)}/j</div>
+                      </div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                      <div class="text-[10px] text-slate-300 font-bold uppercase tracking-wider">Syarat Armada Launch Flight:</div>
+                      <div class="space-y-1">
+                        ${checklistHtml}
+                      </div>
+                    </div>
+
+                    <div class="flex gap-2">
+                      ${readiness.allMet ? `
+                        <button onclick="game.launchAirlineFlight('${biz.instanceId}', '${ap.id}')" class="btn-press flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 text-slate-950 font-black text-xs shadow-md shadow-emerald-500/20">
+                          🛫 Launch Flight (+${this.formatCompact(ap.hourlyRevenue)}/jam)
+                        </button>
+                      ` : `
+                        <button onclick="game.setDetailSubTab('fleet')" class="btn-press flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-bold text-xs">
+                          🛒 Beli Armada yang Dibutuhkan di Tab Armada →
+                        </button>
+                      `}
+                    </div>
+                  </div>
+                `;
+              }
+
+              // 4. Belum Disewa (Tersedia untuk Rent)
+              const canAffordRent = this.state.cash >= ap.rentCost;
+              let rentBtnHtml = '';
+              if (isCountryFull) {
+                rentBtnHtml = `
+                  <button disabled class="w-full py-2.5 rounded-xl bg-slate-800 text-rose-300 font-bold text-xs cursor-not-allowed border border-rose-500/30">
+                    🚫 Batas Negara Tercapai (${countryRented}/${maxPerCountry} Bandara di ${ap.country})
+                  </button>
+                `;
+              } else if (!canAffordRent) {
+                rentBtnHtml = `
+                  <button disabled class="w-full py-2.5 rounded-xl bg-slate-800 text-rose-400 font-bold text-xs cursor-not-allowed border border-rose-500/20">
+                    Dana Sewa Tidak Cukup (${this.formatCompact(ap.rentCost)})
+                  </button>
+                `;
+              } else {
+                rentBtnHtml = `
+                  <button onclick="game.rentAirlineAirport('${biz.instanceId}', '${ap.id}')" class="btn-press w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-500 hover:brightness-110 text-white font-black text-xs shadow-md shadow-blue-500/20">
+                    📝 Rent Bandara (${this.formatCompact(ap.rentCost)}) • Signing ⏱️ ${this.formatDuration(ap.contractDurationSeconds)}
+                  </button>
+                `;
+              }
+
+              return `
+                <div class="glass-panel p-3.5 rounded-2xl border border-slate-800/80 space-y-2.5 hover:border-blue-500/40 transition">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <span class="text-2xl shrink-0">${ap.flag}</span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <h5 class="font-black text-white text-xs">${idx + 1}. ${ap.name} (${ap.code})</h5>
+                          <span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 ${isCountryFull ? 'text-rose-300 border border-rose-500/30' : 'text-slate-300'} font-bold">
+                            ${ap.country}: ${countryRented}/${maxPerCountry}
+                          </span>
+                        </div>
+                        <div class="text-[10px] text-slate-400">${ap.city} • Rute ${originHub ? originHub.code : 'HUB'} ⇄ ${ap.code} (${ap.distanceKm.toLocaleString('id-ID')} km)</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p class="text-[10px] text-slate-400 leading-relaxed">${ap.desc}</p>
+
+                  <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800/80 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span class="text-[10px] text-slate-400 block">Syarat Launch Flight:</span>
+                      <span class="font-bold text-white text-[11px]">${reqPlanesText}</span>
+                    </div>
+                    <div class="text-right">
+                      <span class="text-[10px] text-slate-400 block">Potensi Pendapatan:</span>
+                      <span class="font-black text-emerald-400 font-mono">+${this.formatMoney(ap.hourlyRevenue)}/jam</span>
+                      <span class="text-[10px] text-amber-400 font-mono block">Biaya Rent: ${this.formatCompact(ap.rentCost)}</span>
+                    </div>
+                  </div>
+
+                  ${rentBtnHtml}
+                </div>
+              `;
+            }).join('');
+
+            activeContinentHtml = `
+              <!-- Hub Titik Awal Benua -->
+              ${originHub ? `
+                <div class="p-3.5 rounded-2xl bg-gradient-to-r from-blue-600/15 via-indigo-500/10 to-transparent border border-blue-500/40 space-y-1.5 mb-3">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                      <span class="text-2xl">${originHub.flag}</span>
+                      <div>
+                        <div class="text-[10px] text-blue-300 font-black uppercase tracking-wider">🛫 Hub Titik Awal Pesawat (${activeContinent.name})</div>
+                        <h4 class="font-black text-white text-xs sm:text-sm">${originHub.name} (${originHub.code})</h4>
+                      </div>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">Aktif</span>
+                  </div>
+                  <div class="text-[11px] text-slate-300">${originHub.city}, ${originHub.country} — ${originHub.desc}</div>
+                </div>
+              ` : ''}
+
+              <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300 mb-3 flex items-center justify-between gap-2">
+                <span>ℹ️ Maksimal <strong>${maxPerCountry} bandara</strong> disewa per negara. Rent → Contract Signing → Launch Flight.</span>
+                <span class="shrink-0 font-bold text-blue-300">${rentableAirports.length} Tujuan</span>
+              </div>
+
+              <div class="space-y-3">
+                ${airportsListHtml}
+              </div>
+            `;
+          }
+        }
+
         airlineTabContent = `
-          ${routeUnlockBannerHtml}
-
-          <div class="mb-2">
-            <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400 mb-0.5">Daftar Rute Penerbangan Internasional (10 Rute)</h4>
-            <p class="text-[11px] text-slate-400">Buka slot penerbangan ke bandara negara lain. Setiap rute memerlukan armada pesawat yang sesuai dengan jarak tempuh & kapasitas penumpang.</p>
+          <div class="mb-3">
+            <div class="flex items-center justify-between mb-1.5">
+              <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400">Pilih Benua Operasi (${stats.unlockedContinentsCount}/7 Terbuka)</h4>
+              <span class="text-[10px] text-slate-400">Max ${maxPerCountry} Bandara/Negara</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              ${continentTabsHtml}
+            </div>
           </div>
 
-          <div class="space-y-3">
-            ${routesListHtml}
-          </div>
+          ${activeContinentHtml}
         `;
       }
 
@@ -2807,38 +3014,74 @@ Object.assign(GameEngine.prototype, {
           if (!model) return '';
           const catInfo = AIRCRAFT_CATEGORIES[model.category] || { name: model.category };
           const isGrounded = plane.isGrounded;
+          const maintProg = plane.maintenanceInProgress;
+          const maxH = model.maintenanceIntervalHours || 20;
+          const leftH = typeof plane.airworthyHoursLeft === 'number' ? plane.airworthyHoursLeft : maxH;
+          const airPct = Math.max(0, Math.min(100, (leftH / maxH) * 100));
+
+          const assignedRoute = stats.routeDetails.find(rd => rd.apState.launched && (rd.apState.assignedPlaneIds || []).includes(plane.id));
+
+          let maintStatusBlock = '';
+          if (maintProg) {
+            const remSec = Math.max(0, Math.ceil((maintProg.endTime - Date.now()) / 1000));
+            const progPct = Math.min(100, Math.max(0, ((Date.now() - maintProg.startTime) / (maintProg.endTime - maintProg.startTime)) * 100));
+            maintStatusBlock = `
+              <div class="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="font-bold text-amber-300">🔧 Sedang Maintenance di Hangar...</span>
+                  <span data-biz-timer="${maintProg.endTime}" class="font-mono font-bold text-amber-400">${this.formatDuration(remSec)}</span>
+                </div>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div data-biz-progress data-biz-start="${maintProg.startTime}" data-biz-end="${maintProg.endTime}" class="h-full bg-amber-400 progress-striped" style="width: ${progPct}%"></div>
+                </div>
+              </div>
+            `;
+          } else {
+            maintStatusBlock = `
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-[10px]">
+                  <span class="text-slate-400">Sisa Jam Terbang Sebelum Servis:</span>
+                  <span data-plane-airworthy data-biz-id="${biz.instanceId}" data-plane-id="${plane.id}" class="font-mono font-bold ${airPct <= 25 ? 'text-rose-400' : 'text-emerald-400'}">${leftH.toFixed(1)} / ${maxH} Jam</span>
+                </div>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div data-plane-airworthy-bar data-biz-id="${biz.instanceId}" data-plane-id="${plane.id}" class="h-full ${airPct <= 25 ? 'bg-rose-500' : 'bg-emerald-400'} transition-all" style="width: ${airPct}%"></div>
+                </div>
+              </div>
+            `;
+          }
 
           return `
-            <div class="glass-panel p-3.5 rounded-2xl border ${isGrounded ? 'border-rose-500/40 bg-rose-500/5' : 'border-slate-800'} space-y-2">
-              <div class="flex items-start justify-between">
-                <div class="flex items-center gap-2.5">
-                  <span class="text-3xl">${model.icon}</span>
-                  <div>
-                    <div class="flex items-center gap-1.5">
-                      <h5 class="font-bold text-white text-xs">#${idx + 1} ${model.name}</h5>
-                      <span class="text-[9px] px-2 py-0.5 rounded-full font-black ${isGrounded ? 'bg-rose-500 text-white' : 'bg-emerald-500 text-slate-950'}">
-                        ${isGrounded ? '🔴 Grounded' : '🟢 Mengudara'}
+            <div class="glass-panel p-3.5 rounded-2xl border ${maintProg ? 'border-amber-500/40 bg-amber-500/5' : (isGrounded ? 'border-rose-500/40 bg-rose-500/5' : 'border-slate-800')} space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="text-3xl shrink-0">${model.icon}</span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <h5 class="font-bold text-white text-xs truncate">#${idx + 1} ${model.name}</h5>
+                      <span class="text-[9px] px-2 py-0.5 rounded-full font-black ${
+                        maintProg ? 'bg-amber-500 text-slate-950' : (isGrounded ? 'bg-rose-500 text-white' : (assignedRoute ? 'bg-emerald-500 text-slate-950' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'))
+                      }">
+                        ${maintProg ? '🔧 Maintenance' : (isGrounded ? '🔴 Grounded' : (assignedRoute ? `🛫 Rute ${assignedRoute.airport.code}` : '🅿️ Siap Terbang'))}
                       </span>
                     </div>
                     <div class="text-[10px] text-slate-400">${catInfo.name} • ${model.manufacturer}</div>
                   </div>
                 </div>
-                <div class="text-right">
+                <div class="text-right shrink-0">
                   <span class="text-[10px] text-slate-400 block">Biaya Perawatan:</span>
                   <span class="text-xs font-mono font-bold text-rose-400">-${this.formatCompact(model.maintenanceCost)}/jam</span>
                 </div>
               </div>
 
-              <div class="p-2 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between text-[11px]">
-                <span class="text-slate-400">Kapasitas: <strong class="text-white">${model.capacity} Penumpang</strong></span>
-                <span class="text-slate-400">Jangkauan: <strong class="text-white">${model.rangeKm.toLocaleString('id-ID')} km</strong></span>
-                ${isGrounded ? `
-                  <button onclick="game.payAirlineMaintenance('${biz.instanceId}')" class="btn-press px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-sm">
-                    Bayar Perawatan
+              ${maintStatusBlock}
+
+              <div class="p-2 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between text-[11px] gap-2">
+                <span class="text-slate-400">Kursi: <strong class="text-white">${model.capacity}</strong> • Jangkauan: <strong class="text-white">${model.rangeKm.toLocaleString('id-ID')} km</strong></span>
+                ${!maintProg && (isGrounded || leftH < maxH) ? `
+                  <button onclick="game.startPlaneMaintenance('${biz.instanceId}', '${plane.id}')" class="btn-press px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[10px] shrink-0">
+                    🔧 Servis (${this.formatDuration(model.maintenanceDurationSeconds || 30)})
                   </button>
-                ` : `
-                  <span class="text-emerald-400 font-bold">✓ Kelaikan Terpenuhi</span>
-                `}
+                ` : (!maintProg ? `<span class="text-emerald-400 font-bold text-[10px] shrink-0">✓ 100% Laik</span>` : '')}
               </div>
             </div>
           `;
@@ -2858,16 +3101,16 @@ Object.assign(GameEngine.prototype, {
                     <div class="text-[10px] text-slate-400">${catInfo.name} • ${model.desc}</div>
                   </div>
                 </div>
-                <div class="text-right">
+                <div class="text-right shrink-0">
                   <span class="text-xs font-mono font-black text-white">${this.formatCompact(model.price)}</span>
-                  <div class="text-[10px] text-rose-400 font-mono">Beban: -${this.formatCompact(model.maintenanceCost)}/j</div>
+                  <div class="text-[10px] text-rose-400 font-mono">-${this.formatCompact(model.maintenanceCost)}/j</div>
                 </div>
               </div>
 
-              <div class="p-2 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between text-[11px]">
-                <span class="text-slate-400">Kapasitas: <strong class="text-white">${model.capacity} Kursi</strong></span>
-                <span class="text-slate-400">Jangkauan: <strong class="text-white">${model.rangeKm.toLocaleString('id-ID')} km</strong></span>
-                <span class="text-slate-400">Pabrikan: <strong class="text-slate-300">${model.manufacturer}</strong></span>
+              <div class="p-2 rounded-xl bg-slate-950 border border-slate-800/80 grid grid-cols-3 gap-1 text-[10px] text-center">
+                <div><span class="text-slate-400 block">Kapasitas</span><strong class="text-white">${model.capacity} Kursi</strong></div>
+                <div><span class="text-slate-400 block">Interval Servis</span><strong class="text-blue-300">${model.maintenanceIntervalHours || 20} Jam</strong></div>
+                <div><span class="text-slate-400 block">Waktu Hangar</span><strong class="text-amber-300">⏱️ ${this.formatDuration(model.maintenanceDurationSeconds || 30)}</strong></div>
               </div>
 
               <button onclick="game.buyAirlinePlane('${biz.instanceId}', '${model.id}')" ${!canAfford ? 'disabled' : ''} class="btn-press w-full py-2.5 rounded-xl font-black text-xs transition flex items-center justify-center gap-1.5 ${
@@ -2886,7 +3129,7 @@ Object.assign(GameEngine.prototype, {
           <div class="mb-4">
             <div class="flex items-center justify-between mb-2">
               <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400">Armada Pesawat Dimiliki (${ownedPlanes.length} Unit)</h4>
-              <span class="text-[11px] font-mono text-emerald-400 font-bold">${stats.operatingPlanesCount} Terbang • ${stats.groundedPlanesCount} Grounded</span>
+              <span class="text-[11px] font-mono text-emerald-400 font-bold">${stats.operatingPlanesCount} Laik • ${stats.inMaintenancePlanesCount} Hangar • ${stats.groundedPlanesCount} Grounded</span>
             </div>
             <div class="space-y-2.5">
               ${ownedPlanesHtml.length > 0 ? ownedPlanesHtml : '<div class="text-xs text-slate-400 text-center py-4 bg-slate-950 rounded-xl border border-slate-800">Belum ada pesawat. Silakan beli armada di showroom bawah!</div>'}
@@ -2897,7 +3140,7 @@ Object.assign(GameEngine.prototype, {
           <div>
             <div class="mb-2">
               <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400 mb-0.5">Showroom Pembelian Pesawat Baru (8 Model)</h4>
-              <p class="text-[11px] text-slate-400">Pilih armada sesuai kebutuhan rute (Jet Regional, Boeing Sedang, Wide-Body, atau Superjumbo Double Deck).</p>
+              <p class="text-[11px] text-slate-400">Beli tipe dan jumlah pesawat yang dibutuhkan untuk Launch Flight di setiap bandara benua.</p>
             </div>
             <div class="space-y-3">
               ${showroomHtml}
@@ -2908,43 +3151,94 @@ Object.assign(GameEngine.prototype, {
 
       // SUB-TAB 3: PEMELIHARAAN & KELAIKAN (MAINTENANCE)
       else if (this.detailSubTab === 'maintenance') {
-        const isAllAirworthy = stats.groundedPlanesCount === 0;
+        const isAllAirworthy = stats.groundedPlanesCount === 0 && stats.inMaintenancePlanesCount === 0;
+        const planes = biz.planes || [];
+        const pendingGroundedCount = planes.filter(p => p.isGrounded && !p.maintenanceInProgress).length;
+
+        const planeMaintRows = planes.map((p, idx) => {
+          const model = AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId);
+          if (!model) return '';
+          const maxH = model.maintenanceIntervalHours || 20;
+          const leftH = typeof p.airworthyHoursLeft === 'number' ? p.airworthyHoursLeft : maxH;
+          const pct = Math.max(0, Math.min(100, (leftH / maxH) * 100));
+          const maintProg = p.maintenanceInProgress;
+
+          if (maintProg) {
+            const remSec = Math.max(0, Math.ceil((maintProg.endTime - Date.now()) / 1000));
+            const progPct = Math.min(100, Math.max(0, ((Date.now() - maintProg.startTime) / (maintProg.endTime - maintProg.startTime)) * 100));
+            return `
+              <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 space-y-2 text-xs">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-amber-300">${model.icon} #${idx + 1} ${model.name} (Dalam Perawatan)</span>
+                  <span data-biz-timer="${maintProg.endTime}" class="font-mono font-black text-amber-400">${this.formatDuration(remSec)}</span>
+                </div>
+                <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div data-biz-progress data-biz-start="${maintProg.startTime}" data-biz-end="${maintProg.endTime}" class="h-full bg-amber-400 progress-striped" style="width: ${progPct}%"></div>
+                </div>
+              </div>
+            `;
+          }
+
+          return `
+            <div class="p-3 rounded-xl bg-slate-950 border ${p.isGrounded ? 'border-rose-500/50' : 'border-slate-800'} space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-bold text-white truncate">${model.icon} #${idx + 1} ${model.name}</div>
+                  <div class="text-[10px] text-slate-400">Durasi Hangar: ⏱️ ${this.formatDuration(model.maintenanceDurationSeconds || 30)} • Biaya Dasar: ${this.formatCompact(model.maintenanceCost)}</div>
+                </div>
+                <span class="shrink-0 text-[10px] px-2 py-0.5 rounded-full font-black ${p.isGrounded ? 'bg-rose-500 text-white' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}">
+                  ${p.isGrounded ? '🔴 Grounded' : '🟢 Laik'}
+                </span>
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[10px]">
+                  <span class="text-slate-400">Sisa Jam Terbang:</span>
+                  <span data-plane-airworthy data-biz-id="${biz.instanceId}" data-plane-id="${p.id}" class="font-mono font-bold ${pct <= 25 ? 'text-rose-400' : 'text-emerald-400'}">${leftH.toFixed(1)} / ${maxH} Jam</span>
+                </div>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div data-plane-airworthy-bar data-biz-id="${biz.instanceId}" data-plane-id="${p.id}" class="h-full ${pct <= 25 ? 'bg-rose-500' : 'bg-emerald-400'} transition-all" style="width: ${pct}%"></div>
+                </div>
+              </div>
+              ${p.isGrounded || leftH < maxH ? `
+                <button onclick="game.startPlaneMaintenance('${biz.instanceId}', '${p.id}')" class="btn-press w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px]">
+                  🔧 Mulai Maintenance Hangar (⏱️ ${this.formatDuration(model.maintenanceDurationSeconds || 30)})
+                </button>
+              ` : ''}
+            </div>
+          `;
+        }).join('');
 
         airlineTabContent = `
           <!-- Status Kelaikan Terbang (Airworthiness) -->
           <div class="p-3.5 rounded-2xl ${isAllAirworthy ? 'bg-emerald-500/10 border border-emerald-500/40' : 'bg-rose-500/10 border-2 border-rose-500'} space-y-2.5 mb-3">
             <div class="flex items-center justify-between">
-              <span class="font-black text-sm flex items-center gap-1.5 ${isAllAirworthy ? 'text-emerald-400' : 'text-rose-400'}">
-                <span>${isAllAirworthy ? '🛡️' : '🚨'}</span>
-                ${isAllAirworthy ? 'Seluruh Armada Laik Terbang (100% Airworthy)' : `${stats.groundedPlanesCount} Pesawat Masuk Hangar (Grounded)!`}
-              </span>
-              <span class="text-[10px] px-2 py-0.5 rounded font-black uppercase ${isAllAirworthy ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'}">
-                ${isAllAirworthy ? 'Operasional Normal' : 'Butuh Servis'}
+              <span class="font-black text-sm flex items-center gap-1.5 ${isAllAirworthy ? 'text-emerald-400' : 'text-amber-300'}">
+                <span>${isAllAirworthy ? '🛡️' : '🔧'}</span>
+                ${isAllAirworthy
+                  ? 'Seluruh Armada Laik Terbang (100% Airworthy)'
+                  : `${stats.groundedPlanesCount} Grounded • ${stats.inMaintenancePlanesCount} Dalam Maintenance`}
               </span>
             </div>
 
             <p class="text-[11px] text-slate-300 leading-relaxed">
-              ${isAllAirworthy
-                ? 'Seluruh pesawat telah mendapatkan inspeksi kelaikan terbang berkala. Rute penerbangan beroperasi normal dan menghasilkan pendapatan penuh setiap jam.'
-                : 'Pesawat yang menunggak biaya perawatan di-grounded oleh otoritas penerbangan demi keselamatan penumpang. Seluruh rute yang terdampak tidak akan menghasilkan uang sampai biaya perawatan dilunasi.'
-              }
+              Setiap pesawat memiliki interval jam terbang. Saat Auto-Maintenance aktif, biaya servis dipotong per jam game dan masa laik terbang diperpanjang otomatis. Jika Auto-Maintenance dimatikan atau kas kurang, pesawat akan Grounded saat jam terbang habis dan harus menjalani servis di hangar.
             </p>
 
-            ${!isAllAirworthy ? `
-              <button onclick="game.payAirlineMaintenance('${biz.instanceId}')" class="btn-press w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-400 hover:from-amber-400 hover:to-emerald-300 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2">
-                <span>💳 Bayar Lunas Perawatan Seluruh Armada (${this.formatMoney(stats.totalMaintenanceCost)})</span>
+            ${pendingGroundedCount > 0 ? `
+              <button onclick="game.payAirlineMaintenance('${biz.instanceId}')" class="btn-press w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2">
+                <span>🔧 Servis Semua Pesawat Grounded (${this.formatMoney(stats.groundedMaintenanceBill)})</span>
               </button>
             ` : ''}
           </div>
 
           <!-- Pengaturan Otomatis Bayar Perawatan -->
           <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 mb-3">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-2">
               <div>
-                <span class="font-bold text-white text-xs">Sistem Auto-Debet Perawatan Armada</span>
-                <div class="text-[10px] text-slate-400">Potong biaya perawatan otomatis setiap jam game agar pesawat tidak pernah grounded.</div>
+                <span class="font-bold text-white text-xs">Sistem Auto-Maintenance Armada</span>
+                <div class="text-[10px] text-slate-400">Aktif: potong biaya per jam & perpanjang masa terbang otomatis. Nonaktif: jam terbang terus berkurang hingga Grounded.</div>
               </div>
-              <button onclick="game.toggleAirlineAutoMaintenance('${biz.instanceId}')" class="btn-press px-3 py-1.5 rounded-xl font-black text-xs ${
+              <button onclick="game.toggleAirlineAutoMaintenance('${biz.instanceId}')" class="btn-press px-3 py-1.5 rounded-xl font-black text-xs shrink-0 ${
                 biz.autoMaintenance !== false
                   ? 'bg-emerald-500 text-slate-950'
                   : 'bg-slate-800 text-slate-400 border border-slate-700'
@@ -2952,6 +3246,12 @@ Object.assign(GameEngine.prototype, {
                 ${biz.autoMaintenance !== false ? '✓ Aktif' : 'Nonaktif'}
               </button>
             </div>
+          </div>
+
+          <!-- Daftar Waktu Maintenance Per Pesawat -->
+          <div class="space-y-2 mb-3">
+            <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400">Jadwal & Waktu Maintenance Pesawat</h4>
+            ${planeMaintRows}
           </div>
 
           <!-- Ringkasan Biaya Pemeliharaan -->
@@ -2962,7 +3262,7 @@ Object.assign(GameEngine.prototype, {
               <span class="font-bold text-white">${stats.totalPlanes} Unit Pesawat</span>
             </div>
             <div class="flex justify-between items-center text-xs pb-1.5 border-b border-slate-800/80">
-              <span class="text-slate-400">Total Biaya Perawatan:</span>
+              <span class="text-slate-400">Beban Perawatan Aktif:</span>
               <span class="font-mono font-black text-rose-400">-${this.formatMoney(stats.totalMaintenanceCost)}/jam</span>
             </div>
             <div class="flex justify-between items-center text-xs">
@@ -2980,7 +3280,7 @@ Object.assign(GameEngine.prototype, {
             <div class="flex items-center justify-between">
               <div>
                 <span class="text-[11px] text-slate-400 block font-semibold">Armada Pesawat:</span>
-                <span class="font-black text-white text-sm">${stats.operatingPlanesCount} / ${stats.totalPlanes} Pesawat Mengudara</span>
+                <span class="font-black text-white text-sm">${stats.operatingPlanesCount} / ${stats.totalPlanes} Pesawat Laik Terbang</span>
               </div>
               <div class="text-right">
                 <span class="text-[11px] text-slate-400 block font-semibold">Laba Bersih Maskapai:</span>
@@ -2991,8 +3291,8 @@ Object.assign(GameEngine.prototype, {
             </div>
             <div class="text-[10px] text-slate-400 flex items-center justify-between pt-1 border-t border-slate-800/80">
               <span>Omzet Tiket: +${this.formatCompact(stats.grossRevenue)}/j</span>
-              <span class="text-rose-400">Beban Servis: -${this.formatCompact(stats.totalMaintenanceCost)}/j</span>
-              <span class="text-blue-300">${stats.operatingRoutesCount} Rute Aktif</span>
+              <span class="text-rose-400">Servis: -${this.formatCompact(stats.totalMaintenanceCost)}/j</span>
+              <span class="text-blue-300">${stats.unlockedContinentsCount}/7 Benua • ${stats.operatingRoutesCount} Terbang</span>
             </div>
           </div>
 
@@ -3001,8 +3301,8 @@ Object.assign(GameEngine.prototype, {
             <button onclick="game.setDetailSubTab('routes')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
               this.detailSubTab === 'routes' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
             }">
-              <span>🌐 Rute (${stats.openRoutesCount}/10)</span>
-              ${isRouteUnlocking ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] bg-blue-500 text-white font-bold animate-pulse">Izin</span>` : ''}
+              <span>🌐 Benua (${stats.launchedAirportsCount}/${stats.rentedAirportsCount})</span>
+              ${stats.signingCount > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] bg-blue-500 text-white font-bold animate-pulse">${stats.signingCount}</span>` : ''}
             </button>
             <button onclick="game.setDetailSubTab('fleet')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
               this.detailSubTab === 'fleet' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
@@ -3012,8 +3312,8 @@ Object.assign(GameEngine.prototype, {
             <button onclick="game.setDetailSubTab('maintenance')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
               this.detailSubTab === 'maintenance' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
             }">
-              <span>🔧 Kelaikan</span>
-              ${stats.groundedPlanesCount > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] bg-rose-500 text-white font-bold animate-pulse">${stats.groundedPlanesCount} Grounded</span>` : ''}
+              <span>🔧 Maintenance</span>
+              ${(stats.groundedPlanesCount + stats.inMaintenancePlanesCount) > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] bg-rose-500 text-white font-bold animate-pulse">${stats.groundedPlanesCount + stats.inMaintenancePlanesCount}</span>` : ''}
             </button>
           </div>
 
@@ -3724,7 +4024,12 @@ Object.assign(GameEngine.prototype, {
           <span>← Kembali ke Bisnis Saya</span>
         </button>
         ${bizTax.suspended ? `<span class="text-xs font-black text-rose-400">Rp 0/jam (Dibekukan DJP)</span>` : (biz.sectorId === 'airline'
-          ? (hourlyRev > 0 ? `<span class="text-xs font-black text-emerald-400">+${this.formatCompact(hourlyRev)}/jam (Tiket)</span>` : `<span class="text-xs font-black text-rose-400">Rp 0/jam (Armada Grounded)</span>`)
+          ? (() => {
+              const alStats = this.getAirlineOperatingStats(biz);
+              if (hourlyRev > 0) return `<span class="text-xs font-black text-emerald-400">+${this.formatCompact(hourlyRev)}/jam (Tiket)</span>`;
+              if (alStats.groundedPlanesCount > 0 || alStats.inMaintenancePlanesCount > 0) return `<span class="text-xs font-black text-rose-400">Rp 0/jam (Maintenance/Grounded)</span>`;
+              return `<span class="text-xs font-black text-amber-400">Rp 0/jam (Belum Launch Flight)</span>`;
+            })()
           : (hourlyRev >= 0 
             ? `<span class="text-xs font-black text-emerald-400">+${this.formatCompact(hourlyRev)}/jam</span>` 
             : `<span class="text-xs font-black text-rose-400">${this.formatCompact(hourlyRev)}/jam (Beban Gaji)</span>`))}

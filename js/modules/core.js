@@ -259,19 +259,52 @@ class GameEngine {
           this.showToast(`🎉 Proyek software "${pName}" telah rampung dikerjakan tim! Segera klaim honor sebesar ${this.formatMoney(biz.activeProject.reward)}!`, 'success');
         }
 
-        // 6. Pembukaan Rute Maskapai Penerbangan
-        if (biz.routeUnlockInProgress && now >= biz.routeUnlockInProgress.endTime) {
-          if (!biz.routes) biz.routes = [];
-          const routeId = biz.routeUnlockInProgress.routeId;
-          if (!biz.routes.includes(routeId)) {
-            biz.routes.push(routeId);
-          }
-          const destName = biz.routeUnlockInProgress.destination;
-          biz.routeUnlockInProgress = null;
-          hasCompletedUpgrade = true;
+        // 6a. Penyelesaian Contract Signing Sewa Bandara (Belum Launch Flight)
+        if (biz.sectorId === 'airline' && biz.airportSignings && typeof biz.airportSignings === 'object') {
+          Object.entries(biz.airportSignings).forEach(([apId, signing]) => {
+            if (signing && now >= signing.endTime) {
+              delete biz.airportSignings[apId];
+              if (!biz.rentedAirports) biz.rentedAirports = {};
+              if (!biz.rentedAirports[apId]) {
+                biz.rentedAirports[apId] = {
+                  rentedAt: now,
+                  launched: false,
+                  assignedPlaneIds: []
+                };
+              }
+              hasCompletedUpgrade = true;
+              const ap = typeof AIRLINE_AIRPORTS_CATALOG !== 'undefined'
+                ? AIRLINE_AIRPORTS_CATALOG.find(a => a.id === apId)
+                : null;
+              window.sound.playUpgrade();
+              this.showToast(
+                `📜 Contract Signing bandara ${ap ? `${ap.name} (${ap.code})` : apId} selesai! Lakukan Launch Flight untuk mulai meraih pendapatan.`,
+                'success'
+              );
+            }
+          });
+        }
 
-          window.sound.playUpgrade();
-          this.showToast(`🎉 Izin Rute "${destName}" Resmi Disetujui Otoritas Penerbangan! Penerbangan komersial kini beroperasi dan menghasilkan cuan.`, 'success');
+        // 6b. Penyelesaian Waktu Maintenance Hangar Pesawat Maskapai
+        if (biz.sectorId === 'airline' && Array.isArray(biz.planes)) {
+          biz.planes.forEach(p => {
+            if (p.maintenanceInProgress && now >= p.maintenanceInProgress.endTime) {
+              const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined'
+                ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId)
+                : null;
+              const maxHours = (model && model.maintenanceIntervalHours) || 20;
+              p.maintenanceInProgress = null;
+              p.isGrounded = false;
+              p.airworthyHoursLeft = maxHours;
+              hasCompletedUpgrade = true;
+
+              window.sound.playUpgrade();
+              this.showToast(
+                `✅ Maintenance ${model ? model.name : 'Pesawat'} (${biz.name}) selesai! Pesawat kembali laik terbang.`,
+                'success'
+              );
+            }
+          });
         }
 
         // 7. Penandatanganan Kontrak Pasokan Migas & Tambang Mineral
@@ -404,6 +437,31 @@ class GameEngine {
       if (isNaN(startTime) || isNaN(endTime) || endTime <= startTime) return;
       const progress = Math.min(100, Math.max(0, ((now - startTime) / (endTime - startTime)) * 100));
       el.style.width = `${progress}%`;
+    });
+
+    document.querySelectorAll('[data-plane-airworthy]').forEach(el => {
+      const bizId = el.getAttribute('data-biz-id');
+      const planeId = el.getAttribute('data-plane-id');
+      const biz = (this.state.businesses || []).find(b => b.instanceId === bizId);
+      const plane = biz && (biz.planes || []).find(p => p.id === planeId);
+      if (!plane) return;
+      const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === plane.modelId) : null;
+      const maxH = (model && model.maintenanceIntervalHours) || 20;
+      const leftH = typeof plane.airworthyHoursLeft === 'number' ? plane.airworthyHoursLeft : maxH;
+      el.textContent = `${leftH.toFixed(1)} / ${maxH} Jam`;
+    });
+
+    document.querySelectorAll('[data-plane-airworthy-bar]').forEach(el => {
+      const bizId = el.getAttribute('data-biz-id');
+      const planeId = el.getAttribute('data-plane-id');
+      const biz = (this.state.businesses || []).find(b => b.instanceId === bizId);
+      const plane = biz && (biz.planes || []).find(p => p.id === planeId);
+      if (!plane) return;
+      const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === plane.modelId) : null;
+      const maxH = (model && model.maintenanceIntervalHours) || 20;
+      const leftH = typeof plane.airworthyHoursLeft === 'number' ? plane.airworthyHoursLeft : maxH;
+      const pct = Math.max(0, Math.min(100, (leftH / maxH) * 100));
+      el.style.width = `${pct}%`;
     });
   }
 
@@ -601,21 +659,53 @@ class GameEngine {
           biz.investorAum += growth;
         }
 
-        // Pemeliharaan Armada Pesawat Maskapai Penerbangan
+        // Pemeliharaan & Pengurangan Jam Terbang Armada Pesawat Maskapai Penerbangan
         if (biz.sectorId === 'airline' && Array.isArray(biz.planes) && biz.planes.length > 0) {
-          const stats = this.getAirlineOperatingStats(biz);
-          const totalMaint = (stats.totalMaintenanceCost || 0) * hours;
-          if (biz.autoMaintenance !== false && totalMaint > 0) {
-            if (this.state.cash >= totalMaint) {
-              this.state.cash -= totalMaint;
-              biz.planes.forEach(p => { p.isGrounded = false; });
-            } else {
-              // Kas tidak mencukupi untuk bayar perawatan
-              const alreadyGrounded = biz.planes.every(p => p.isGrounded);
-              biz.planes.forEach(p => { p.isGrounded = true; });
-              if (!alreadyGrounded) {
-                this.showToast(`🚨 Saldo kas tidak cukup membayar perawatan armada (${biz.name})! Seluruh pesawat di-grounded dan rute penerbangan berhenti menghasilkan cuan.`, 'error');
+          let newlyGroundedCount = 0;
+          let autoPaidFail = false;
+
+          biz.planes.forEach(p => {
+            const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined'
+              ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId)
+              : null;
+            const maxHours = (model && model.maintenanceIntervalHours) || 20;
+            if (typeof p.airworthyHoursLeft !== 'number') {
+              p.airworthyHoursLeft = maxHours;
+            }
+
+            if (p.isGrounded || p.maintenanceInProgress) return;
+
+            p.airworthyHoursLeft = Math.max(0, p.airworthyHoursLeft - hours);
+
+            if (biz.autoMaintenance !== false) {
+              const planeMaintCost = ((model && model.maintenanceCost) || 0) * hours;
+              if (planeMaintCost > 0) {
+                if (this.state.cash >= planeMaintCost) {
+                  this.state.cash -= planeMaintCost;
+                  if (p.airworthyHoursLeft <= 0) {
+                    p.airworthyHoursLeft = maxHours;
+                  }
+                } else {
+                  p.isGrounded = true;
+                  autoPaidFail = true;
+                  newlyGroundedCount++;
+                }
               }
+            } else if (p.airworthyHoursLeft <= 0) {
+              p.airworthyHoursLeft = 0;
+              p.isGrounded = true;
+              newlyGroundedCount++;
+            }
+          });
+
+          if (newlyGroundedCount > 0) {
+            if (autoPaidFail) {
+              this.showToast(`🚨 Saldo kas tidak cukup membayar auto-maintenance armada (${biz.name})! ${newlyGroundedCount} pesawat di-grounded.`, 'error');
+            } else {
+              this.showToast(`⚠️ ${newlyGroundedCount} pesawat (${biz.name}) mencapai batas waktu maintenance berkala dan otomatis Grounded! Lakukan servis di tab Kelaikan.`, 'warning');
+            }
+            if (this.businessView === 'detail' && this.selectedBizId === biz.instanceId) {
+              this.renderBusinessDetail(biz.instanceId);
             }
           }
         }
@@ -677,13 +767,32 @@ class GameEngine {
         if (biz.activeProject && !biz.activeProject.completed && now >= biz.activeProject.endTime) {
           biz.activeProject.completed = true;
         }
-        if (biz.routeUnlockInProgress && now >= biz.routeUnlockInProgress.endTime) {
-          if (!biz.routes) biz.routes = [];
-          const routeId = biz.routeUnlockInProgress.routeId;
-          if (!biz.routes.includes(routeId)) {
-            biz.routes.push(routeId);
-          }
-          biz.routeUnlockInProgress = null;
+        if (biz.sectorId === 'airline' && biz.airportSignings && typeof biz.airportSignings === 'object') {
+          Object.entries(biz.airportSignings).forEach(([apId, signing]) => {
+            if (signing && now >= signing.endTime) {
+              delete biz.airportSignings[apId];
+              if (!biz.rentedAirports) biz.rentedAirports = {};
+              if (!biz.rentedAirports[apId]) {
+                biz.rentedAirports[apId] = {
+                  rentedAt: now,
+                  launched: false,
+                  assignedPlaneIds: []
+                };
+              }
+            }
+          });
+        }
+        if (biz.sectorId === 'airline' && Array.isArray(biz.planes)) {
+          biz.planes.forEach(p => {
+            if (p.maintenanceInProgress && now >= p.maintenanceInProgress.endTime) {
+              const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined'
+                ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId)
+                : null;
+              p.maintenanceInProgress = null;
+              p.isGrounded = false;
+              p.airworthyHoursLeft = (model && model.maintenanceIntervalHours) || 20;
+            }
+          });
         }
         if (biz.contractSigningInProgress && now >= biz.contractSigningInProgress.endTime) {
           if (!biz.contracts) biz.contracts = [];
@@ -753,6 +862,32 @@ class GameEngine {
             const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
             const offlineGrowth = Math.round(hourlyAumRate * cappedHours);
             biz.investorAum += offlineGrowth;
+          }
+          if (biz.sectorId === 'airline' && Array.isArray(biz.planes)) {
+            biz.planes.forEach(p => {
+              const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined'
+                ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId)
+                : null;
+              const maxHours = (model && model.maintenanceIntervalHours) || 20;
+              if (typeof p.airworthyHoursLeft !== 'number') p.airworthyHoursLeft = maxHours;
+              if (p.isGrounded || p.maintenanceInProgress) return;
+              const left = p.airworthyHoursLeft - cappedHours;
+              if (biz.autoMaintenance !== false) {
+                const maintCost = ((model && model.maintenanceCost) || 0) * cappedHours;
+                if (this.state.cash >= maintCost) {
+                  this.state.cash -= maintCost;
+                  p.airworthyHoursLeft = left <= 0 ? (maxHours - (Math.abs(left) % maxHours)) : left;
+                } else {
+                  p.airworthyHoursLeft = Math.max(0, left);
+                  p.isGrounded = true;
+                }
+              } else {
+                p.airworthyHoursLeft = Math.max(0, left);
+                if (p.airworthyHoursLeft <= 0) {
+                  p.isGrounded = true;
+                }
+              }
+            });
           }
 
           // Akumulasi pendapatan masing-masing bisnis selama offline
@@ -904,11 +1039,51 @@ class GameEngine {
             if (biz.sectorId === 'airline') {
               if (!Array.isArray(biz.planes) || biz.planes.length === 0) {
                 biz.planes = [
-                  { id: 'plane_' + Date.now(), modelId: 'jet_embraer_195', isGrounded: false }
+                  { id: 'plane_' + Date.now(), modelId: 'jet_embraer_195', isGrounded: false, airworthyHoursLeft: 16, maintenanceInProgress: null }
                 ];
+              } else {
+                biz.planes.forEach(p => {
+                  const m = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined'
+                    ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId)
+                    : null;
+                  const maxH = (m && m.maintenanceIntervalHours) || 20;
+                  if (typeof p.airworthyHoursLeft !== 'number') p.airworthyHoursLeft = maxH;
+                  if (p.maintenanceInProgress === undefined) p.maintenanceInProgress = null;
+                });
               }
-              if (!Array.isArray(biz.routes) || biz.routes.length === 0) {
-                biz.routes = ['route_sin'];
+              if (!Array.isArray(biz.unlockedContinents)) biz.unlockedContinents = [];
+              if (!biz.rentedAirports || typeof biz.rentedAirports !== 'object') biz.rentedAirports = {};
+              if (!biz.airportSignings || typeof biz.airportSignings !== 'object') biz.airportSignings = {};
+              if (!biz.selectedContinentId) biz.selectedContinentId = 'asia';
+
+              // Migrasi rute legacy ke sistem benua & bandara baru jika ada
+              if (Array.isArray(biz.routes) && biz.routes.length > 0 && Object.keys(biz.rentedAirports).length === 0) {
+                const legacyMap = {
+                  route_sin: 'ap_sin',
+                  route_kul: 'ap_kul',
+                  route_bkk: 'ap_bkk',
+                  route_hnd: 'ap_hnd',
+                  route_syd: 'ap_mel',
+                  route_dxb: 'ap_auh',
+                  route_lhr: 'ap_cdg',
+                  route_jfk: 'ap_ord'
+                };
+                biz.routes.forEach(oldId => {
+                  const mappedApId = legacyMap[oldId];
+                  const ap = mappedApId && typeof AIRLINE_AIRPORTS_CATALOG !== 'undefined'
+                    ? AIRLINE_AIRPORTS_CATALOG.find(a => a.id === mappedApId)
+                    : null;
+                  if (ap) {
+                    if (!biz.unlockedContinents.includes(ap.continentId)) {
+                      biz.unlockedContinents.push(ap.continentId);
+                    }
+                    biz.rentedAirports[ap.id] = {
+                      rentedAt: Date.now(),
+                      launched: false,
+                      assignedPlaneIds: []
+                    };
+                  }
+                });
               }
               if (biz.autoMaintenance === undefined) {
                 biz.autoMaintenance = true;

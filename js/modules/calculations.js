@@ -134,17 +134,23 @@ Object.assign(GameEngine.prototype, {
       val += (this.getTechTotalEmployees(biz) || 0) * 15000000;
     }
 
-    if ((sector.isAirline || biz.sectorId === 'airline') && biz.planes) {
-      if (typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined') {
+    if ((sector.isAirline || biz.sectorId === 'airline')) {
+      if (Array.isArray(biz.planes) && typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined') {
         biz.planes.forEach(p => {
           const model = AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId);
           if (model) val += model.price * 0.9;
         });
       }
-      if (typeof AIRLINE_ROUTES_CATALOG !== 'undefined' && biz.routes) {
-        biz.routes.forEach(rId => {
-          const r = AIRLINE_ROUTES_CATALOG.find(x => x.id === rId);
-          if (r) val += r.unlockCost * 0.8;
+      if (Array.isArray(biz.unlockedContinents) && typeof AIRLINE_CONTINENTS !== 'undefined') {
+        biz.unlockedContinents.forEach(cId => {
+          const cont = AIRLINE_CONTINENTS.find(c => c.id === cId);
+          if (cont) val += (cont.licenseCost || 0) * 0.8;
+        });
+      }
+      if (biz.rentedAirports && typeof AIRLINE_AIRPORTS_CATALOG !== 'undefined') {
+        Object.keys(biz.rentedAirports).forEach(apId => {
+          const ap = AIRLINE_AIRPORTS_CATALOG.find(a => a.id === apId);
+          if (ap) val += (ap.rentCost || 0) * 0.8;
         });
       }
     }
@@ -257,84 +263,118 @@ Object.assign(GameEngine.prototype, {
   },
 
   getAirlineOperatingStats(biz) {
-    if (!biz) return { grossRevenue: 0, totalMaintenanceCost: 0, netRevenue: 0, operatingPlanesCount: 0, groundedPlanesCount: 0, openRoutesCount: 0, operatingRoutesCount: 0, routeDetails: [] };
+    if (!biz) {
+      return {
+        totalPlanes: 0,
+        operatingPlanesCount: 0,
+        groundedPlanesCount: 0,
+        inMaintenancePlanesCount: 0,
+        unlockedContinentsCount: 0,
+        rentedAirportsCount: 0,
+        launchedAirportsCount: 0,
+        operatingRoutesCount: 0,
+        signingCount: 0,
+        totalMaintenanceCost: 0,
+        groundedMaintenanceBill: 0,
+        grossRevenue: 0,
+        netRevenue: 0,
+        assignedPlaneIds: new Set(),
+        routeDetails: [],
+        countryRentedCounts: {}
+      };
+    }
 
     const planes = biz.planes || [];
-    const routes = biz.routes || [];
-    const assignments = biz.planeAssignments || {};
+    const unlockedContinents = biz.unlockedContinents || [];
+    const rentedAirports = biz.rentedAirports || {};
+    const airportSignings = biz.airportSignings || {};
 
     let totalMaintenanceCost = 0;
+    let groundedMaintenanceBill = 0;
     let operatingPlanesCount = 0;
     let groundedPlanesCount = 0;
+    let inMaintenancePlanesCount = 0;
 
     planes.forEach(p => {
       const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId) : null;
-      if (model) {
-        totalMaintenanceCost += model.maintenanceCost || 0;
-      }
-      if (p.isGrounded) {
+      const mCost = model ? (model.maintenanceCost || 0) : 0;
+      if (p.maintenanceInProgress) {
+        inMaintenancePlanesCount++;
+      } else if (p.isGrounded) {
         groundedPlanesCount++;
+        groundedMaintenanceBill += mCost;
       } else {
         operatingPlanesCount++;
+        totalMaintenanceCost += mCost;
       }
     });
 
+    const countryRentedCounts = {};
+    const countCountryAirport = (apId) => {
+      if (typeof AIRLINE_AIRPORTS_CATALOG === 'undefined') return;
+      const ap = AIRLINE_AIRPORTS_CATALOG.find(a => a.id === apId);
+      if (ap && !ap.isOriginHub) {
+        countryRentedCounts[ap.country] = (countryRentedCounts[ap.country] || 0) + 1;
+      }
+    };
+    Object.keys(rentedAirports).forEach(countCountryAirport);
+    Object.keys(airportSignings).forEach(countCountryAirport);
+
     let grossRevenue = 0;
     let operatingRoutesCount = 0;
+    let launchedAirportsCount = 0;
+    const assignedPlaneIds = new Set();
     const routeDetails = [];
-    const usedPlaneIds = new Set();
 
-    routes.forEach(routeId => {
-      const route = typeof AIRLINE_ROUTES_CATALOG !== 'undefined' ? AIRLINE_ROUTES_CATALOG.find(r => r.id === routeId) : null;
-      if (!route) return;
+    Object.entries(rentedAirports).forEach(([apId, apState]) => {
+      const airport = typeof AIRLINE_AIRPORTS_CATALOG !== 'undefined' ? AIRLINE_AIRPORTS_CATALOG.find(a => a.id === apId) : null;
+      if (!airport || !apState) return;
 
-      // Find assigned plane
-      let assignedPlane = null;
-      const explicitPlaneId = assignments[routeId];
-      if (explicitPlaneId) {
-        const found = planes.find(p => p.id === explicitPlaneId && !usedPlaneIds.has(p.id));
-        if (found) {
-          const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === found.modelId) : null;
-          if (model && model.category === route.requiredCategory) {
-            assignedPlane = found;
-          }
-        }
-      }
+      const assignedIds = Array.isArray(apState.assignedPlaneIds) ? apState.assignedPlaneIds : [];
+      if (apState.launched) {
+        launchedAirportsCount++;
+        assignedIds.forEach(id => assignedPlaneIds.add(id));
 
-      // Auto-assign matching unassigned plane
-      if (!assignedPlane) {
-        assignedPlane = planes.find(p => {
-          if (usedPlaneIds.has(p.id)) return false;
-          const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId) : null;
-          return model && model.category === route.requiredCategory;
-        }) || null;
-      }
+        const assignedPlanes = assignedIds.map(id => planes.find(p => p.id === id)).filter(Boolean);
+        const hasAllPlanes = assignedPlanes.length === assignedIds.length && assignedPlanes.length > 0;
+        const anyInMaintenance = assignedPlanes.some(p => !!p.maintenanceInProgress);
+        const anyGrounded = assignedPlanes.some(p => !!p.isGrounded);
 
-      let isOperating = false;
-      let reason = 'no_plane';
-      let rev = 0;
+        let isOperating = false;
+        let reason = 'flying';
+        let rev = 0;
 
-      if (assignedPlane) {
-        usedPlaneIds.add(assignedPlane.id);
-        if (assignedPlane.isGrounded) {
+        if (!hasAllPlanes) {
+          reason = 'no_plane';
+        } else if (anyInMaintenance) {
+          reason = 'maintenance';
+        } else if (anyGrounded) {
           reason = 'grounded';
-          isOperating = false;
         } else {
           isOperating = true;
-          reason = 'flying';
-          rev = route.hourlyRevenue || 0;
+          rev = airport.hourlyRevenue || 0;
           grossRevenue += rev;
           operatingRoutesCount++;
         }
-      }
 
-      routeDetails.push({
-        route,
-        plane: assignedPlane,
-        isOperating,
-        reason,
-        revenue: rev
-      });
+        routeDetails.push({
+          airport,
+          apState,
+          assignedPlanes,
+          isOperating,
+          reason,
+          revenue: rev
+        });
+      } else {
+        routeDetails.push({
+          airport,
+          apState,
+          assignedPlanes: [],
+          isOperating: false,
+          reason: 'awaiting_launch',
+          revenue: 0
+        });
+      }
     });
 
     const netRevenue = Math.max(0, grossRevenue - totalMaintenanceCost);
@@ -343,12 +383,19 @@ Object.assign(GameEngine.prototype, {
       totalPlanes: planes.length,
       operatingPlanesCount,
       groundedPlanesCount,
-      openRoutesCount: routes.length,
+      inMaintenancePlanesCount,
+      unlockedContinentsCount: unlockedContinents.length,
+      rentedAirportsCount: Object.keys(rentedAirports).length,
+      launchedAirportsCount,
       operatingRoutesCount,
+      signingCount: Object.keys(airportSignings).length,
       totalMaintenanceCost,
+      groundedMaintenanceBill,
       grossRevenue,
       netRevenue: operatingRoutesCount > 0 ? netRevenue : 0,
-      routeDetails
+      assignedPlaneIds,
+      routeDetails,
+      countryRentedCounts
     };
   },
 

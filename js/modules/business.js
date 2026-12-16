@@ -209,12 +209,20 @@ Object.assign(GameEngine.prototype, {
       activeProject: null,
       completedProjectsCount: 0,
       planes: sector.isAirline ? [
-        { id: 'plane_' + Date.now(), modelId: 'jet_embraer_195', isGrounded: false }
+        {
+          id: 'plane_' + Date.now(),
+          modelId: 'jet_embraer_195',
+          isGrounded: false,
+          airworthyHoursLeft: 16,
+          maintenanceInProgress: null,
+          purchasedAt: Date.now()
+        }
       ] : [],
-      routes: sector.isAirline ? ['route_sin'] : [],
-      planeAssignments: sector.isAirline ? {} : null,
+      unlockedContinents: sector.isAirline ? [] : undefined,
+      rentedAirports: sector.isAirline ? {} : undefined,
+      airportSignings: sector.isAirline ? {} : undefined,
+      selectedContinentId: sector.isAirline ? 'asia' : undefined,
       autoMaintenance: sector.isAirline ? true : false,
-      routeUnlockInProgress: null,
       facilities: sector.isOil ? [
         { id: 'oil_pumpjack', count: 1 }
       ] : (sector.isMining ? [
@@ -1207,8 +1215,55 @@ Object.assign(GameEngine.prototype, {
   },
 
   // ==========================================
-  // METODE BISNIS MASKAPAI PENERBANGAN
   // ==========================================
+  // METODE BISNIS MASKAPAI PENERBANGAN (PER BENUA)
+  // ==========================================
+
+  setAirlineContinent(instanceId, continentId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz) return;
+    biz.selectedContinentId = continentId;
+    if (window.sound) window.sound.playClick();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  buyAirlineContinentLicense(instanceId, continentId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz) return;
+    if (typeof AIRLINE_CONTINENTS === 'undefined') return;
+
+    const cont = AIRLINE_CONTINENTS.find(c => c.id === continentId);
+    if (!cont) return;
+
+    if (!Array.isArray(biz.unlockedContinents)) biz.unlockedContinents = [];
+    if (biz.unlockedContinents.includes(continentId)) {
+      this.showToast(`Lisensi Benua ${cont.name} sudah Anda miliki!`, 'info');
+      return;
+    }
+
+    if (this.state.cash < cont.licenseCost) {
+      window.sound.playError();
+      this.showToast(`Kas tunai belum cukup membeli Lisensi Benua ${cont.name}! Butuh ${this.formatMoney(cont.licenseCost)}`, 'error');
+      return;
+    }
+
+    this.state.cash -= cont.licenseCost;
+    biz.unlockedContinents.push(continentId);
+    biz.selectedContinentId = continentId;
+
+    const originHub = typeof AIRLINE_AIRPORTS_CATALOG !== 'undefined'
+      ? AIRLINE_AIRPORTS_CATALOG.find(a => a.id === cont.originHubId)
+      : null;
+
+    window.sound.playUpgrade();
+    this.showToast(
+      `🌍 Lisensi Benua ${cont.name} resmi dibuka! Hub titik awal ${originHub ? `${originHub.code} (${originHub.city})` : ''} kini siap digunakan.`,
+      'success'
+    );
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
 
   buyAirlinePlane(instanceId, modelId) {
     const biz = this.state.businesses.find(b => b.instanceId === instanceId);
@@ -1231,82 +1286,217 @@ Object.assign(GameEngine.prototype, {
       id: 'plane_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
       modelId: model.id,
       isGrounded: false,
+      airworthyHoursLeft: model.maintenanceIntervalHours || 20,
+      maintenanceInProgress: null,
       purchasedAt: Date.now()
     };
     biz.planes.push(newPlane);
 
     window.sound.playCash();
-    this.showToast(`✈️ Berhasil membeli armada pesawat baru: ${model.name}! Siap diterbangkan untuk membuka rute internasional.`, 'success');
+    this.showToast(`✈️ Berhasil membeli armada pesawat baru: ${model.name}! Siap dipakai untuk Launch Flight.`, 'success');
     this.saveGame();
     this.render();
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
   },
 
-  unlockAirlineRoute(instanceId, routeId) {
+  rentAirlineAirport(instanceId, airportId) {
     const biz = this.state.businesses.find(b => b.instanceId === instanceId);
     if (!biz) return;
-    if (typeof AIRLINE_ROUTES_CATALOG === 'undefined' || typeof AIRCRAFT_CATEGORIES === 'undefined') return;
+    if (typeof AIRLINE_AIRPORTS_CATALOG === 'undefined' || typeof AIRLINE_CONTINENTS === 'undefined') return;
 
-    const route = AIRLINE_ROUTES_CATALOG.find(r => r.id === routeId);
-    if (!route) return;
+    const airport = AIRLINE_AIRPORTS_CATALOG.find(a => a.id === airportId);
+    if (!airport || airport.isOriginHub) return;
 
-    if (!biz.routes) biz.routes = [];
-    if (biz.routes.includes(routeId)) {
-      this.showToast(`Rute menuju ${route.destination} sudah resmi dibuka dan aktif!`, 'info');
-      return;
-    }
-
-    if (biz.routeUnlockInProgress) {
-      const remSec = Math.max(0, Math.ceil((biz.routeUnlockInProgress.endTime - Date.now()) / 1000));
-      this.showToast(`Sedang ada proses izin rute lain (${biz.routeUnlockInProgress.destination})! Tersisa ${this.formatDuration(remSec)}.`, 'warning');
-      return;
-    }
-
-    const catInfo = AIRCRAFT_CATEGORIES[route.requiredCategory] || { name: route.requiredCategory };
-
-    // Check requirement: Airline must own a plane of this category that is not already occupied by another route
-    const planes = biz.planes || [];
-    const matchingPlanes = planes.filter(p => {
-      const m = AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId);
-      return m && m.category === route.requiredCategory;
-    });
-
-    if (matchingPlanes.length === 0) {
+    if (!Array.isArray(biz.unlockedContinents)) biz.unlockedContinents = [];
+    if (!biz.unlockedContinents.includes(airport.continentId)) {
+      const cont = AIRLINE_CONTINENTS.find(c => c.id === airport.continentId);
       window.sound.playError();
-      this.showToast(`⚠️ Syarat armada belum terpenuhi! Rute ini memerlukan pesawat tipe ${catInfo.name}. Beli pesawat tersebut di Showroom Armada terlebih dahulu!`, 'error');
+      this.showToast(`🔒 Anda harus membeli Lisensi Benua ${cont ? cont.name : airport.continentId} terlebih dahulu!`, 'error');
       return;
     }
 
-    // Check if player has more open routes of this category than planes of this category
-    const usedCount = biz.routes.filter(rId => {
-      const r = AIRLINE_ROUTES_CATALOG.find(x => x.id === rId);
-      return r && r.requiredCategory === route.requiredCategory;
-    }).length;
+    if (!biz.rentedAirports) biz.rentedAirports = {};
+    if (!biz.airportSignings) biz.airportSignings = {};
 
-    if (matchingPlanes.length <= usedCount) {
+    if (biz.rentedAirports[airportId]) {
+      this.showToast(`Bandara ${airport.name} (${airport.code}) sudah Anda sewa!`, 'info');
+      return;
+    }
+    if (biz.airportSignings[airportId]) {
+      const remSec = Math.max(0, Math.ceil((biz.airportSignings[airportId].endTime - Date.now()) / 1000));
+      this.showToast(`Kontrak sewa ${airport.code} sedang dalam proses tanda tangan (${this.formatDuration(remSec)}).`, 'warning');
+      return;
+    }
+
+    const stats = this.getAirlineOperatingStats(biz);
+    const maxPerCountry = typeof AIRLINE_MAX_RENTED_PER_COUNTRY !== 'undefined' ? AIRLINE_MAX_RENTED_PER_COUNTRY : 3;
+    const countryCount = stats.countryRentedCounts[airport.country] || 0;
+    if (countryCount >= maxPerCountry) {
       window.sound.playError();
-      this.showToast(`⚠️ Seluruh armada ${catInfo.name} Anda (${matchingPlanes.length} unit) telah ditugaskan di rute lain! Anda harus membeli 1 unit pesawat ${catInfo.name} tambahan untuk melayani rute ${route.destination}.`, 'error');
+      this.showToast(`⚠️ Batas sewa tercapai! Maksimal hanya ${maxPerCountry} bandara yang bisa disewa di negara ${airport.country}.`, 'error');
       return;
     }
 
-    // Check cash for permit / slot license
-    if (this.state.cash < route.unlockCost) {
+    if (this.state.cash < airport.rentCost) {
       window.sound.playError();
-      this.showToast(`Uang kas tidak mencukupi untuk biaya izin slot rute penerbangan (${this.formatMoney(route.unlockCost)})!`, 'error');
+      this.showToast(`Kas tunai tidak cukup untuk biaya sewa bandara ${airport.code}! Butuh ${this.formatMoney(airport.rentCost)}.`, 'error');
       return;
     }
 
-    this.state.cash -= route.unlockCost;
-    biz.routeUnlockInProgress = {
-      routeId: route.id,
-      destination: route.destination,
-      startTime: Date.now(),
-      endTime: Date.now() + (route.durationSeconds * 1000),
-      durationSeconds: route.durationSeconds
+    const dur = airport.contractDurationSeconds || 45;
+    const now = Date.now();
+    this.state.cash -= airport.rentCost;
+    biz.airportSignings[airportId] = {
+      airportId: airport.id,
+      startTime: now,
+      endTime: now + dur * 1000,
+      durationSeconds: dur
     };
 
     window.sound.playClick();
-    this.showToast(`🛫 Pengurusan izin rute "${route.destination}" dimulai! Estimasi persetujuan otoritas: ⏱️ ${this.formatDuration(route.durationSeconds)}.`, 'success');
+    this.showToast(`📝 Proses Contract Signing sewa bandara ${airport.name} (${airport.code}) dimulai! Estimasi: ⏱️ ${this.formatDuration(dur)}.`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  checkAirportLaunchReadiness(biz, airport) {
+    const stats = this.getAirlineOperatingStats(biz);
+    const planes = biz.planes || [];
+    const availablePlanes = planes.filter(p => !p.isGrounded && !p.maintenanceInProgress && !stats.assignedPlaneIds.has(p.id));
+    const reqs = Array.isArray(airport.requiredPlanes) ? airport.requiredPlanes : [];
+    const details = [];
+    const pickedPlaneIds = [];
+    let allMet = true;
+
+    reqs.forEach(req => {
+      const matching = availablePlanes.filter(p => {
+        if (pickedPlaneIds.includes(p.id)) return false;
+        const m = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId) : null;
+        return m && m.category === req.category;
+      });
+      const met = matching.length >= req.count;
+      if (!met) allMet = false;
+      const chosen = matching.slice(0, req.count);
+      chosen.forEach(p => pickedPlaneIds.push(p.id));
+      details.push({
+        category: req.category,
+        needed: req.count,
+        available: matching.length,
+        met
+      });
+    });
+
+    return { allMet, details, pickedPlaneIds };
+  },
+
+  launchAirlineFlight(instanceId, airportId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || !biz.rentedAirports || !biz.rentedAirports[airportId]) return;
+    if (typeof AIRLINE_AIRPORTS_CATALOG === 'undefined' || typeof AIRCRAFT_CATEGORIES === 'undefined') return;
+
+    const airport = AIRLINE_AIRPORTS_CATALOG.find(a => a.id === airportId);
+    if (!airport) return;
+
+    const apState = biz.rentedAirports[airportId];
+    if (apState.launched) {
+      this.showToast(`Penerbangan ke ${airport.code} sudah mengudara!`, 'info');
+      return;
+    }
+
+    const readiness = this.checkAirportLaunchReadiness(biz, airport);
+    if (!readiness.allMet) {
+      const missingText = readiness.details
+        .filter(d => !d.met)
+        .map(d => {
+          const cat = AIRCRAFT_CATEGORIES[d.category] || { shortName: d.category };
+          return `${d.needed - d.available}× ${cat.shortName}`;
+        })
+        .join(', ');
+      window.sound.playError();
+      this.showToast(`⚠️ Armada laik terbang yang menganggur belum memenuhi syarat! Kurang: ${missingText}. Beli pesawat di Tab Armada terlebih dahulu!`, 'error');
+      return;
+    }
+
+    apState.launched = true;
+    apState.assignedPlaneIds = readiness.pickedPlaneIds;
+    apState.launchedAt = Date.now();
+
+    const cont = typeof AIRLINE_CONTINENTS !== 'undefined' ? AIRLINE_CONTINENTS.find(c => c.id === airport.continentId) : null;
+    const origin = cont ? AIRLINE_AIRPORTS_CATALOG.find(a => a.id === cont.originHubId) : null;
+
+    window.sound.playUpgrade();
+    this.showToast(
+      `🛫 Launch Flight ${origin ? origin.code : 'HUB'} ⇄ ${airport.code} berhasil! Penerbangan resmi beroperasi (+${this.formatCompact(airport.hourlyRevenue)}/jam).`,
+      'success'
+    );
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  recallAirlineFlight(instanceId, airportId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || !biz.rentedAirports || !biz.rentedAirports[airportId]) return;
+    const apState = biz.rentedAirports[airportId];
+    if (!apState.launched) return;
+
+    apState.launched = false;
+    apState.assignedPlaneIds = [];
+
+    window.sound.playClick();
+    this.showToast('🛬 Penerbangan dihentikan sementara dan pesawat ditarik kembali ke armada menganggur.', 'info');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  startPlaneMaintenance(instanceId, planeId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || !Array.isArray(biz.planes)) return;
+
+    const plane = biz.planes.find(p => p.id === planeId);
+    if (!plane) return;
+
+    if (plane.maintenanceInProgress) {
+      const remSec = Math.max(0, Math.ceil((plane.maintenanceInProgress.endTime - Date.now()) / 1000));
+      this.showToast(`Pesawat ini sedang menjalani maintenance di hangar! Tersisa ${this.formatDuration(remSec)}.`, 'warning');
+      return;
+    }
+
+    const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === plane.modelId) : null;
+    if (!model) return;
+
+    const maxHours = model.maintenanceIntervalHours || 20;
+    const leftHours = typeof plane.airworthyHoursLeft === 'number' ? plane.airworthyHoursLeft : maxHours;
+    if (!plane.isGrounded && leftHours >= maxHours) {
+      this.showToast(`${model.name} masih dalam kondisi 100% laik terbang!`, 'info');
+      return;
+    }
+
+    const usedRatio = plane.isGrounded ? 1.0 : Math.max(0.25, (maxHours - leftHours) / maxHours);
+    const serviceCost = Math.round((model.maintenanceCost || 100000000) * usedRatio);
+
+    if (this.state.cash < serviceCost) {
+      window.sound.playError();
+      this.showToast(`Kas tunai tidak cukup untuk biaya maintenance (${this.formatMoney(serviceCost)})!`, 'error');
+      return;
+    }
+
+    const durSec = model.maintenanceDurationSeconds || 30;
+    const now = Date.now();
+    this.state.cash -= serviceCost;
+    biz.allTimeEarnings = (biz.allTimeEarnings || 0) - serviceCost;
+    plane.isGrounded = true;
+    plane.maintenanceInProgress = {
+      startTime: now,
+      endTime: now + durSec * 1000,
+      durationSeconds: durSec,
+      cost: serviceCost
+    };
+
+    window.sound.playCash();
+    this.showToast(`🔧 ${model.name} masuk hangar maintenance (${this.formatDuration(durSec)}) • Biaya: ${this.formatCompact(serviceCost)}.`, 'success');
     this.saveGame();
     this.render();
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
@@ -1315,23 +1505,45 @@ Object.assign(GameEngine.prototype, {
   payAirlineMaintenance(instanceId) {
     const biz = this.state.businesses.find(b => b.instanceId === instanceId);
     if (!biz) return;
-    const stats = this.getAirlineOperatingStats(biz);
-    const totalCost = stats.totalMaintenanceCost || 0;
 
-    if (this.state.cash < totalCost) {
-      window.sound.playError();
-      this.showToast(`Uang kas tidak cukup untuk membayar biaya perawatan armada (${this.formatMoney(totalCost)})!`, 'error');
+    const planesToService = (biz.planes || []).filter(p => p.isGrounded && !p.maintenanceInProgress);
+    if (planesToService.length === 0) {
+      this.showToast('Tidak ada pesawat grounded yang menunggu maintenance saat ini.', 'info');
       return;
     }
 
+    let totalCost = 0;
+    planesToService.forEach(p => {
+      const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId) : null;
+      if (model) totalCost += model.maintenanceCost || 0;
+    });
+
+    if (this.state.cash < totalCost) {
+      window.sound.playError();
+      this.showToast(`Uang kas tidak cukup untuk biaya maintenance ${planesToService.length} pesawat (${this.formatMoney(totalCost)})!`, 'error');
+      return;
+    }
+
+    const now = Date.now();
     this.state.cash -= totalCost;
     biz.allTimeEarnings = (biz.allTimeEarnings || 0) - totalCost;
-    (biz.planes || []).forEach(p => {
-      p.isGrounded = false;
+
+    let maxDur = 0;
+    planesToService.forEach(p => {
+      const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined' ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId) : null;
+      const durSec = (model && model.maintenanceDurationSeconds) || 30;
+      if (durSec > maxDur) maxDur = durSec;
+      p.isGrounded = true;
+      p.maintenanceInProgress = {
+        startTime: now,
+        endTime: now + durSec * 1000,
+        durationSeconds: durSec,
+        cost: model ? model.maintenanceCost : 0
+      };
     });
 
     window.sound.playCash();
-    this.showToast(`🔧 Seluruh biaya perawatan armada (${this.formatMoney(totalCost)}) berhasil dibayar lunas! Seluruh armada kembali mengudara (Airworthy).`, 'success');
+    this.showToast(`🔧 ${planesToService.length} pesawat masuk hangar maintenance! Estimasi selesai hingga ${this.formatDuration(maxDur)}.`, 'success');
     this.saveGame();
     this.render();
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
@@ -1345,23 +1557,10 @@ Object.assign(GameEngine.prototype, {
     window.sound.playClick();
     this.showToast(
       biz.autoMaintenance
-        ? '✅ Otomatis Bayar Perawatan diaktifkan (Biaya dipotong per jam saat kas mencukupi).'
-        : '⚠️ Otomatis Bayar Perawatan dinonaktifkan (Pesawat akan di-grounded jika perawatan tidak dibayar manual)!',
+        ? '✅ Auto-Maintenance diaktifkan (Biaya servis dipotong otomatis per jam saat kas cukup).'
+        : '⚠️ Auto-Maintenance dinonaktifkan (Pesawat akan otomatis Grounded saat jam terbang habis dan wajib servis di hangar)!',
       'info'
     );
-    this.saveGame();
-    this.render();
-    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
-  },
-
-  assignPlaneToRoute(instanceId, routeId, planeId) {
-    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
-    if (!biz) return;
-    if (!biz.planeAssignments) biz.planeAssignments = {};
-
-    biz.planeAssignments[routeId] = planeId;
-    window.sound.playClick();
-    this.showToast('Penugasan pesawat ke rute berhasil diperbarui!', 'success');
     this.saveGame();
     this.render();
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);

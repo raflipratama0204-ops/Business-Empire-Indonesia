@@ -972,6 +972,8 @@ const AIRLINE_AIRCRAFT_CATALOG = [
     capacity: 132,
     rangeKm: 4815,
     maintenanceCost: 110000000, // Rp 110 Juta / jam
+    maintenanceIntervalHours: 16, // Wajib servis berkala tiap 16 jam terbang
+    maintenanceDurationSeconds: 25, // Durasi servis hangar: 25 detik
     icon: '🛩️',
     image: 'images/plane_embraer.jpg',
     desc: 'Pesawat jet modern aerodinamis hemat bahan bakar untuk rute komuter cepat antarnegara tetangga.'
@@ -985,6 +987,8 @@ const AIRLINE_AIRCRAFT_CATALOG = [
     capacity: 104,
     rangeKm: 5100,
     maintenanceCost: 135000000, // Rp 135 Juta / jam
+    maintenanceIntervalHours: 18,
+    maintenanceDurationSeconds: 30,
     icon: '🛩️',
     image: 'images/plane_crj.jpg',
     desc: 'Jet regional kabin sunyi dengan keandalan operasional tinggi dan efisiensi perawatan mesin turbofan.'
@@ -1000,6 +1004,8 @@ const AIRLINE_AIRCRAFT_CATALOG = [
     capacity: 193,
     rangeKm: 6570,
     maintenanceCost: 320000000, // Rp 320 Juta / jam
+    maintenanceIntervalHours: 20,
+    maintenanceDurationSeconds: 40,
     icon: '✈️',
     image: 'images/plane_b737.jpg',
     desc: 'Pesawat lorong tunggal paling laris di dunia, tulang punggung penerbangan komersial antarnegara kawasan.'
@@ -1013,6 +1019,8 @@ const AIRLINE_AIRCRAFT_CATALOG = [
     capacity: 220,
     rangeKm: 8700,
     maintenanceCost: 390000000, // Rp 390 Juta / jam
+    maintenanceIntervalHours: 22,
+    maintenanceDurationSeconds: 45,
     icon: '✈️',
     image: 'images/plane_a321.jpg',
     desc: 'Pesawat berteknologi kabin Airspace dengan jangkauan ekstra jauh melintasi berbagai negara di Asia.'
@@ -1028,6 +1036,8 @@ const AIRLINE_AIRCRAFT_CATALOG = [
     capacity: 296,
     rangeKm: 14140,
     maintenanceCost: 780000000, // Rp 780 Juta / jam
+    maintenanceIntervalHours: 28,
+    maintenanceDurationSeconds: 60,
     icon: '🛫',
     image: 'images/plane_b787.jpg',
     desc: 'Pesawat badan lebar berkonstruksi serat karbon komposit modern dengan jendela elektrokromik mewah.'
@@ -1041,6 +1051,8 @@ const AIRLINE_AIRCRAFT_CATALOG = [
     capacity: 325,
     rangeKm: 15000,
     maintenanceCost: 920000000, // Rp 920 Juta / jam
+    maintenanceIntervalHours: 30,
+    maintenanceDurationSeconds: 65,
     icon: '🛫',
     image: 'images/plane_a350.jpg',
     desc: 'Pesawat flagship antarbenua berdaya jelajah tinggi dengan kapasitas angkut kargo dan penumpang superior.'
@@ -1056,6 +1068,8 @@ const AIRLINE_AIRCRAFT_CATALOG = [
     capacity: 467,
     rangeKm: 14815,
     maintenanceCost: 1650000000, // Rp 1,65 Miliar / jam
+    maintenanceIntervalHours: 36,
+    maintenanceDurationSeconds: 80,
     icon: '🛬',
     image: 'images/plane_b747.jpg',
     desc: 'Sang "Queen of the Skies" bertingkat dua legendaris dengan punuk ikonik dan daya angkut kargo masif.'
@@ -1069,149 +1083,721 @@ const AIRLINE_AIRCRAFT_CATALOG = [
     capacity: 575,
     rangeKm: 15200,
     maintenanceCost: 1950000000, // Rp 1,95 Miliar / jam
+    maintenanceIntervalHours: 40,
+    maintenanceDurationSeconds: 90,
     icon: '🛬',
     image: 'images/plane_a380.jpg',
     desc: 'Pesawat penumpang komersial terbesar di dunia bertingkat penuh (full double-deck) dengan fasilitas suite bintang lima.'
   }
 ];
 
-const AIRLINE_ROUTES_CATALOG = [
-  // Jarak Pendek (Butuh Jet)
+const AIRLINE_MAX_RENTED_PER_COUNTRY = 3;
+
+// Katalog Benua & Lisensi Penerbangan (7 Benua, masing-masing memiliki 1 Hub Titik Awal)
+const AIRLINE_CONTINENTS = [
   {
-    id: 'route_sin',
-    destination: 'Changi Airport (SIN), Singapura',
+    id: 'asia',
+    name: 'Asia',
+    icon: '🌏',
+    licenseCost: 15000000000, // Rp 15 Miliar
+    originHubId: 'ap_cgk',
+    totalHubs: 5,
+    desc: 'Kawasan pertumbuhan penerbangan tercepat di dunia dengan pusat koneksi Jakarta, Singapura, Bangkok, hingga Tokyo.'
+  },
+  {
+    id: 'oceania',
+    name: 'Australia & Oceania',
+    icon: '🦘',
+    licenseCost: 35000000000, // Rp 35 Miliar
+    originHubId: 'ap_syd',
+    totalHubs: 5,
+    desc: 'Jaringan udara Pasifik Selatan yang menghubungkan hub utama Sydney ke Melbourne, Brisbane, Perth, dan Auckland.'
+  },
+  {
+    id: 'africa',
+    name: 'Africa',
+    icon: '🌍',
+    licenseCost: 45000000000, // Rp 45 Miliar
+    originHubId: 'ap_jnb',
+    totalHubs: 5,
+    desc: 'Koridor penerbangan lintas benua Afrika dari hub Johannesburg ke Cape Town, Addis Ababa, Kairo, dan Casablanca.'
+  },
+  {
+    id: 'middle_east',
+    name: 'Middle East',
+    icon: '🕌',
+    licenseCost: 60000000000, // Rp 60 Miliar
+    originHubId: 'ap_dxb',
+    totalHubs: 5,
+    desc: 'Super-hub transit mewah Timur Tengah berpusat di Dubai menuju Abu Dhabi, Doha, Riyadh, dan Jeddah.'
+  },
+  {
+    id: 'south_america',
+    name: 'South America',
+    icon: '🌎',
+    licenseCost: 75000000000, // Rp 75 Miliar
+    originHubId: 'ap_gru',
+    totalHubs: 5,
+    desc: 'Jalur udara Amerika Selatan berawal dari São Paulo menuju Rio de Janeiro, Buenos Aires, Santiago, dan Bogotá.'
+  },
+  {
+    id: 'europe',
+    name: 'Eropa',
+    icon: '🏰',
+    licenseCost: 120000000000, // Rp 120 Miliar
+    originHubId: 'ap_lhr',
+    totalHubs: 8,
+    desc: 'Kawasan udara tersibuk Eropa dengan 8 hub utama mulai dari London Heathrow ke Paris, Amsterdam, Frankfurt, hingga Istanbul.'
+  },
+  {
+    id: 'north_america',
+    name: 'North America',
+    icon: '🗽',
+    licenseCost: 150000000000, // Rp 150 Miliar
+    originHubId: 'ap_jfk',
+    totalHubs: 6,
+    desc: 'Pasar aviasi paling prestisius Amerika Utara berpusat di New York JFK menuju Chicago, Miami, Los Angeles, San Francisco, dan Toronto.'
+  }
+];
+
+// Katalog 39 Hub/Bandara per Benua (North America=6, Asia=5, Eropa=8, South America=5, Middle East=5, Africa=5, Australia & Oceania=5)
+const AIRLINE_AIRPORTS_CATALOG = [
+  // ==================== 1. ASIA (5 Hubs: 1 Titik Awal + 4 Rentable) ====================
+  {
+    id: 'ap_cgk',
+    code: 'CGK',
+    continentId: 'asia',
+    name: 'Soekarno-Hatta International',
+    city: 'Jakarta',
+    country: 'Indonesia',
+    flag: '🇮🇩',
+    isOriginHub: true,
+    distanceKm: 0,
+    rentCost: 0,
+    contractDurationSeconds: 0,
+    hourlyRevenue: 0,
+    requiredPlanes: [],
+    desc: 'Bandara titik awal (Home Base) operasi pesawat maskapai Anda di Benua Asia.'
+  },
+  {
+    id: 'ap_sin',
+    code: 'SIN',
+    continentId: 'asia',
+    name: 'Changi International Airport',
+    city: 'Singapura',
     country: 'Singapura',
     flag: '🇸🇬',
+    isOriginHub: false,
     distanceKm: 890,
-    category: 'jet',
-    requiredCategory: 'jet',
-    unlockCost: 12000000000, // Rp 12 Miliar
-    durationSeconds: 300, // 5 Menit dunia nyata
-    hourlyRevenue: 1250000000, // Rp 1,25 Miliar / jam
-    desc: 'Rute komuter bisnis terpadat antar negara tetangga dengan frekuensi penerbangan tinggi CGK - SIN.'
+    rentCost: 12000000000, // Rp 12 Miliar
+    contractDurationSeconds: 30,
+    hourlyRevenue: 1400000000, // Rp 1,4 Miliar / jam
+    requiredPlanes: [{ category: 'jet', count: 1 }],
+    desc: 'Rute bisnis komuter terpadat CGK ⇄ SIN dengan tingkat okupansi penumpang premium sangat tinggi.'
   },
   {
-    id: 'route_kul',
-    destination: 'Kuala Lumpur International (KUL), Malaysia',
+    id: 'ap_kul',
+    code: 'KUL',
+    continentId: 'asia',
+    name: 'Kuala Lumpur International',
+    city: 'Kuala Lumpur',
     country: 'Malaysia',
     flag: '🇲🇾',
+    isOriginHub: false,
     distanceKm: 1190,
-    category: 'jet',
-    requiredCategory: 'jet',
-    unlockCost: 18000000000, // Rp 18 Miliar
-    durationSeconds: 480, // 8 Menit
-    hourlyRevenue: 1650000000, // Rp 1,65 Miliar / jam
-    desc: 'Jalur strategis wisata belanja dan perdagangan bilateral serumpun Asia Tenggara CGK - KUL.'
+    rentCost: 18000000000, // Rp 18 Miliar
+    contractDurationSeconds: 45,
+    hourlyRevenue: 1950000000, // Rp 1,95 Miliar / jam
+    requiredPlanes: [{ category: 'jet', count: 1 }],
+    desc: 'Koridor penerbangan bilateral strategis Asia Tenggara CGK ⇄ KUL.'
   },
-
-  // Jarak Menengah (Butuh Boeing Sedang)
   {
-    id: 'route_bkk',
-    destination: 'Suvarnabhumi Airport (BKK), Thailand',
+    id: 'ap_bkk',
+    code: 'BKK',
+    continentId: 'asia',
+    name: 'Suvarnabhumi International',
+    city: 'Bangkok',
     country: 'Thailand',
     flag: '🇹🇭',
+    isOriginHub: false,
     distanceKm: 2330,
-    category: 'narrow_body',
-    requiredCategory: 'narrow_body',
-    unlockCost: 35000000000, // Rp 35 Miliar
-    durationSeconds: 720, // 12 Menit
-    hourlyRevenue: 3200000000, // Rp 3,2 Miliar / jam
-    desc: 'Penerbangan favorit turis mancanegara menuju destinasi kuliner dan pariwisata kuil eksotis CGK - BKK.'
+    rentCost: 35000000000, // Rp 35 Miliar
+    contractDurationSeconds: 60,
+    hourlyRevenue: 3600000000, // Rp 3,6 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 1 }],
+    desc: 'Hub pariwisata dan perdagangan Indochina CGK ⇄ BKK.'
   },
   {
-    id: 'route_hkg',
-    destination: 'Hong Kong International (HKG)',
-    country: 'Hong Kong',
-    flag: '🇭🇰',
-    distanceKm: 3280,
-    category: 'narrow_body',
-    requiredCategory: 'narrow_body',
-    unlockCost: 55000000000, // Rp 55 Miliar
-    durationSeconds: 900, // 15 Menit
-    hourlyRevenue: 4800000000, // Rp 4,8 Miliar / jam
-    desc: 'Koridor hub keuangan dunia dan transit kargo udara logistik internasional terpadat Asia Timur CGK - HKG.'
-  },
-  {
-    id: 'route_icn',
-    destination: 'Incheon International (ICN), Korea Selatan',
-    country: 'Korea Selatan',
-    flag: '🇰🇷',
-    distanceKm: 5290,
-    category: 'narrow_body',
-    requiredCategory: 'narrow_body',
-    unlockCost: 80000000000, // Rp 80 Miliar
-    durationSeconds: 1200, // 20 Menit
-    hourlyRevenue: 6900000000, // Rp 6,9 Miliar / jam
-    desc: 'Arus wisatawan K-Pop, industri kecantikan, serta perjalanan bisnis konglomerat teknologi semikonduktor CGK - ICN.'
-  },
-
-  // Jarak Jauh (Butuh Pesawat Besar Wide-Body)
-  {
-    id: 'route_hnd',
-    destination: 'Haneda Airport (HND), Tokyo, Jepang',
+    id: 'ap_hnd',
+    code: 'HND',
+    continentId: 'asia',
+    name: 'Tokyo Haneda International',
+    city: 'Tokyo',
     country: 'Jepang',
     flag: '🇯🇵',
+    isOriginHub: false,
     distanceKm: 5790,
-    category: 'wide_body',
-    requiredCategory: 'wide_body',
-    unlockCost: 130000000000, // Rp 130 Miliar
-    durationSeconds: 1500, // 25 Menit
-    hourlyRevenue: 10500000000, // Rp 10,5 Miliar / jam
-    desc: 'Rute eksekutif premium korporasi multinasional dan wisata empat musim bunga sakura CGK - HND.'
-  },
-  {
-    id: 'route_syd',
-    destination: 'Kingsford Smith (SYD), Sydney, Australia',
-    country: 'Australia',
-    flag: '🇦🇺',
-    distanceKm: 5510,
-    category: 'wide_body',
-    requiredCategory: 'wide_body',
-    unlockCost: 160000000000, // Rp 160 Miliar
-    durationSeconds: 1800, // 30 Menit
-    hourlyRevenue: 12800000000, // Rp 12,8 Miliar / jam
-    desc: 'Jalur perdagangan benua selatan, pelajar mahasiswa internasional, dan ekspor impor produk segar CGK - SYD.'
-  },
-  {
-    id: 'route_dxb',
-    destination: 'Dubai International (DXB), Uni Emirat Arab',
-    country: 'Uni Emirat Arab',
-    flag: '🇦🇪',
-    distanceKm: 6560,
-    category: 'wide_body',
-    requiredCategory: 'wide_body',
-    unlockCost: 220000000000, // Rp 220 Miliar
-    durationSeconds: 2100, // 35 Menit
-    hourlyRevenue: 17500000000, // Rp 17,5 Miliar / jam
-    desc: 'Pintu gerbang transit mega-hub Timur Tengah dengan load factor penumpang kelas utama yang sangat tinggi CGK - DXB.'
+    rentCost: 95000000000, // Rp 95 Miliar
+    contractDurationSeconds: 90,
+    hourlyRevenue: 9800000000, // Rp 9,8 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }],
+    desc: 'Rute eksekutif jarak jauh menuju pusat teknologi dan keuangan Asia Timur CGK ⇄ HND.'
   },
 
-  // Jarak Sangat Jauh & Penumpang Masif (Butuh Pesawat Double Deck Superjumbo)
+  // ==================== 2. AUSTRALIA & OCEANIA (5 Hubs: 1 Titik Awal + 4 Rentable) ====================
   {
-    id: 'route_lhr',
-    destination: 'Heathrow Airport (LHR), London, Inggris',
-    country: 'Inggris',
-    flag: '🇬🇧',
-    distanceKm: 11720,
-    category: 'double_deck',
-    requiredCategory: 'double_deck',
-    unlockCost: 420000000000, // Rp 420 Miliar
-    durationSeconds: 2700, // 45 Menit
-    hourlyRevenue: 32000000000, // Rp 32 Miliar / jam
-    desc: 'Rute mahakarya paling prestisius menghubungkan Asia dengan pusat finansial City of London. Butuh pesawat bertingkat untuk mengakomodasi ribuan penumpang CGK - LHR.'
+    id: 'ap_syd',
+    code: 'SYD',
+    continentId: 'oceania',
+    name: 'Sydney Kingsford Smith',
+    city: 'Sydney',
+    country: 'Australia',
+    flag: '🇦🇺',
+    isOriginHub: true,
+    distanceKm: 0,
+    rentCost: 0,
+    contractDurationSeconds: 0,
+    hourlyRevenue: 0,
+    requiredPlanes: [],
+    desc: 'Bandara titik awal (Home Base) operasi pesawat Anda di kawasan Australia & Oceania.'
   },
   {
-    id: 'route_jfk',
-    destination: 'John F. Kennedy (JFK), New York, Amerika Serikat',
+    id: 'ap_mel',
+    code: 'MEL',
+    continentId: 'oceania',
+    name: 'Melbourne Tullamarine Airport',
+    city: 'Melbourne',
+    country: 'Australia',
+    flag: '🇦🇺',
+    isOriginHub: false,
+    distanceKm: 710,
+    rentCost: 22000000000, // Rp 22 Miliar
+    contractDurationSeconds: 40,
+    hourlyRevenue: 2300000000, // Rp 2,3 Miliar / jam
+    requiredPlanes: [{ category: 'jet', count: 1 }],
+    desc: 'Salah satu rute domestik-regional tersibuk di dunia SYD ⇄ MEL.'
+  },
+  {
+    id: 'ap_bne',
+    code: 'BNE',
+    continentId: 'oceania',
+    name: 'Brisbane International Airport',
+    city: 'Brisbane',
+    country: 'Australia',
+    flag: '🇦🇺',
+    isOriginHub: false,
+    distanceKm: 730,
+    rentCost: 28000000000, // Rp 28 Miliar
+    contractDurationSeconds: 50,
+    hourlyRevenue: 3200000000, // Rp 3,2 Miliar / jam
+    requiredPlanes: [{ category: 'jet', count: 2 }],
+    desc: 'Jalur wisata pesisir timur Queensland dengan frekuensi penerbangan tinggi SYD ⇄ BNE.'
+  },
+  {
+    id: 'ap_per',
+    code: 'PER',
+    continentId: 'oceania',
+    name: 'Perth International Airport',
+    city: 'Perth',
+    country: 'Australia',
+    flag: '🇦🇺',
+    isOriginHub: false,
+    distanceKm: 3290,
+    rentCost: 48000000000, // Rp 48 Miliar
+    contractDurationSeconds: 65,
+    hourlyRevenue: 4800000000, // Rp 4,8 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 1 }],
+    desc: 'Penerbangan lintas benua menuju pusat industri pertambangan Australia Barat SYD ⇄ PER.'
+  },
+  {
+    id: 'ap_akl',
+    code: 'AKL',
+    continentId: 'oceania',
+    name: 'Auckland International Airport',
+    city: 'Auckland',
+    country: 'Selandia Baru',
+    flag: '🇳🇿',
+    isOriginHub: false,
+    distanceKm: 2160,
+    rentCost: 65000000000, // Rp 65 Miliar
+    contractDurationSeconds: 80,
+    hourlyRevenue: 6600000000, // Rp 6,6 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 1 }, { category: 'jet', count: 1 }],
+    desc: 'Koneksi Trans-Tasman utama menghubungkan Australia dengan Selandia Baru SYD ⇄ AKL.'
+  },
+
+  // ==================== 3. AFRICA (5 Hubs: 1 Titik Awal + 4 Rentable) ====================
+  {
+    id: 'ap_jnb',
+    code: 'JNB',
+    continentId: 'africa',
+    name: 'O.R. Tambo International',
+    city: 'Johannesburg',
+    country: 'Afrika Selatan',
+    flag: '🇿🇦',
+    isOriginHub: true,
+    distanceKm: 0,
+    rentCost: 0,
+    contractDurationSeconds: 0,
+    hourlyRevenue: 0,
+    requiredPlanes: [],
+    desc: 'Bandara titik awal (Home Base) operasi pesawat Anda di Benua Afrika.'
+  },
+  {
+    id: 'ap_cpt',
+    code: 'CPT',
+    continentId: 'africa',
+    name: 'Cape Town International',
+    city: 'Cape Town',
+    country: 'Afrika Selatan',
+    flag: '🇿🇦',
+    isOriginHub: false,
+    distanceKm: 1270,
+    rentCost: 30000000000, // Rp 30 Miliar
+    contractDurationSeconds: 45,
+    hourlyRevenue: 2900000000, // Rp 2,9 Miliar / jam
+    requiredPlanes: [{ category: 'jet', count: 1 }],
+    desc: 'Jalur wisata & bisnis utama Afrika Selatan JNB ⇄ CPT.'
+  },
+  {
+    id: 'ap_add',
+    code: 'ADD',
+    continentId: 'africa',
+    name: 'Addis Ababa Bole International',
+    city: 'Addis Ababa',
+    country: 'Ethiopia',
+    flag: '🇪🇹',
+    isOriginHub: false,
+    distanceKm: 4070,
+    rentCost: 55000000000, // Rp 55 Miliar
+    contractDurationSeconds: 70,
+    hourlyRevenue: 5400000000, // Rp 5,4 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 1 }],
+    desc: 'Gerbang diplomatik dan kargo udara Afrika Timur JNB ⇄ ADD.'
+  },
+  {
+    id: 'ap_cai',
+    code: 'CAI',
+    continentId: 'africa',
+    name: 'Cairo International Airport',
+    city: 'Kairo',
+    country: 'Mesir',
+    flag: '🇪🇬',
+    isOriginHub: false,
+    distanceKm: 6260,
+    rentCost: 110000000000, // Rp 110 Miliar
+    contractDurationSeconds: 95,
+    hourlyRevenue: 10800000000, // Rp 10,8 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }],
+    desc: 'Koridor lintas benua utara-selatan menuju pusat peradaban & perdagangan Kairo JNB ⇄ CAI.'
+  },
+  {
+    id: 'ap_cmn',
+    code: 'CMN',
+    continentId: 'africa',
+    name: 'Mohammed V International',
+    city: 'Casablanca',
+    country: 'Maroko',
+    flag: '🇲🇦',
+    isOriginHub: false,
+    distanceKm: 7640,
+    rentCost: 140000000000, // Rp 140 Miliar
+    contractDurationSeconds: 110,
+    hourlyRevenue: 14500000000, // Rp 14,5 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }, { category: 'narrow_body', count: 1 }],
+    desc: 'Jalur panjang penghubung Afrika Selatan dengan pintu gerbang Atlantik Maroko JNB ⇄ CMN.'
+  },
+
+  // ==================== 4. MIDDLE EAST (5 Hubs: 1 Titik Awal + 4 Rentable) ====================
+  {
+    id: 'ap_dxb',
+    code: 'DXB',
+    continentId: 'middle_east',
+    name: 'Dubai International Airport',
+    city: 'Dubai',
+    country: 'Uni Emirat Arab',
+    flag: '🇦🇪',
+    isOriginHub: true,
+    distanceKm: 0,
+    rentCost: 0,
+    contractDurationSeconds: 0,
+    hourlyRevenue: 0,
+    requiredPlanes: [],
+    desc: 'Bandara titik awal (Home Base) operasi pesawat Anda di kawasan Timur Tengah.'
+  },
+  {
+    id: 'ap_auh',
+    code: 'AUH',
+    continentId: 'middle_east',
+    name: 'Zayed International Airport',
+    city: 'Abu Dhabi',
+    country: 'Uni Emirat Arab',
+    flag: '🇦🇪',
+    isOriginHub: false,
+    distanceKm: 120,
+    rentCost: 42000000000, // Rp 42 Miliar
+    contractDurationSeconds: 45,
+    hourlyRevenue: 4400000000, // Rp 4,4 Miliar / jam
+    requiredPlanes: [{ category: 'jet', count: 2 }],
+    desc: 'Shuttle VIP eksekutif antar pusat finansial & pemerintahan UEA DXB ⇄ AUH.'
+  },
+  {
+    id: 'ap_doh',
+    code: 'DOH',
+    continentId: 'middle_east',
+    name: 'Hamad International Airport',
+    city: 'Doha',
+    country: 'Qatar',
+    flag: '🇶🇦',
+    isOriginHub: false,
+    distanceKm: 380,
+    rentCost: 75000000000, // Rp 75 Miliar
+    contractDurationSeconds: 70,
+    hourlyRevenue: 7200000000, // Rp 7,2 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 1 }],
+    desc: 'Koneksi transit mewah kelas bisnis Teluk Persia DXB ⇄ DOH.'
+  },
+  {
+    id: 'ap_ruh',
+    code: 'RUH',
+    continentId: 'middle_east',
+    name: 'King Khalid International',
+    city: 'Riyadh',
+    country: 'Arab Saudi',
+    flag: '🇸🇦',
+    isOriginHub: false,
+    distanceKm: 870,
+    rentCost: 120000000000, // Rp 120 Miliar
+    contractDurationSeconds: 90,
+    hourlyRevenue: 11800000000, // Rp 11,8 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 2 }],
+    desc: 'Koridor bisnis energi dan investasi raksasa menuju ibu kota Arab Saudi DXB ⇄ RUH.'
+  },
+  {
+    id: 'ap_jed',
+    code: 'JED',
+    continentId: 'middle_east',
+    name: 'King Abdulaziz International',
+    city: 'Jeddah',
+    country: 'Arab Saudi',
+    flag: '🇸🇦',
+    isOriginHub: false,
+    distanceKm: 1700,
+    rentCost: 210000000000, // Rp 210 Miliar
+    contractDurationSeconds: 120,
+    hourlyRevenue: 19500000000, // Rp 19,5 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }],
+    desc: 'Penerbangan berkapasitas besar melayani jutaan peziarah dan pelaku bisnis DXB ⇄ JED.'
+  },
+
+  // ==================== 5. SOUTH AMERICA (5 Hubs: 1 Titik Awal + 4 Rentable) ====================
+  {
+    id: 'ap_gru',
+    code: 'GRU',
+    continentId: 'south_america',
+    name: 'São Paulo/Guarulhos International',
+    city: 'São Paulo',
+    country: 'Brasil',
+    flag: '🇧🇷',
+    isOriginHub: true,
+    distanceKm: 0,
+    rentCost: 0,
+    contractDurationSeconds: 0,
+    hourlyRevenue: 0,
+    requiredPlanes: [],
+    desc: 'Bandara titik awal (Home Base) operasi pesawat Anda di Amerika Selatan.'
+  },
+  {
+    id: 'ap_gig',
+    code: 'GIG',
+    continentId: 'south_america',
+    name: 'Rio de Janeiro/Galeão',
+    city: 'Rio de Janeiro',
+    country: 'Brasil',
+    flag: '🇧🇷',
+    isOriginHub: false,
+    distanceKm: 360,
+    rentCost: 45000000000, // Rp 45 Miliar
+    contractDurationSeconds: 50,
+    hourlyRevenue: 4700000000, // Rp 4,7 Miliar / jam
+    requiredPlanes: [{ category: 'jet', count: 2 }],
+    desc: 'Jalur komuter pariwisata dan bisnis terpadat Brasil GRU ⇄ GIG.'
+  },
+  {
+    id: 'ap_eze',
+    code: 'EZE',
+    continentId: 'south_america',
+    name: 'Ezeiza International Airport',
+    city: 'Buenos Aires',
+    country: 'Argentina',
+    flag: '🇦🇷',
+    isOriginHub: false,
+    distanceKm: 1720,
+    rentCost: 85000000000, // Rp 85 Miliar
+    contractDurationSeconds: 80,
+    hourlyRevenue: 8200000000, // Rp 8,2 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 1 }],
+    desc: 'Koridor utama perdagangan Mercosur antara Brasil dan Argentina GRU ⇄ EZE.'
+  },
+  {
+    id: 'ap_scl',
+    code: 'SCL',
+    continentId: 'south_america',
+    name: 'Arturo Merino Benítez',
+    city: 'Santiago',
+    country: 'Chili',
+    flag: '🇨🇱',
+    isOriginHub: false,
+    distanceKm: 2620,
+    rentCost: 135000000000, // Rp 135 Miliar
+    contractDurationSeconds: 100,
+    hourlyRevenue: 13200000000, // Rp 13,2 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }],
+    desc: 'Lintasan udara Pegunungan Andes menuju hub ekonomi Pasifik Selatan GRU ⇄ SCL.'
+  },
+  {
+    id: 'ap_bog',
+    code: 'BOG',
+    continentId: 'south_america',
+    name: 'El Dorado International',
+    city: 'Bogotá',
+    country: 'Kolombia',
+    flag: '🇨🇴',
+    isOriginHub: false,
+    distanceKm: 4330,
+    rentCost: 240000000000, // Rp 240 Miliar
+    contractDurationSeconds: 130,
+    hourlyRevenue: 22000000000, // Rp 22 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }, { category: 'narrow_body', count: 1 }],
+    desc: 'Hub kargo dan penumpang terbesar di kawasan Andes Utara GRU ⇄ BOG.'
+  },
+
+  // ==================== 6. EROPA (8 Hubs: 1 Titik Awal + 7 Rentable) ====================
+  {
+    id: 'ap_lhr',
+    code: 'LHR',
+    continentId: 'europe',
+    name: 'London Heathrow Airport',
+    city: 'London',
+    country: 'Inggris',
+    flag: '🇬🇧',
+    isOriginHub: true,
+    distanceKm: 0,
+    rentCost: 0,
+    contractDurationSeconds: 0,
+    hourlyRevenue: 0,
+    requiredPlanes: [],
+    desc: 'Bandara titik awal (Home Base) operasi pesawat Anda di Benua Eropa.'
+  },
+  {
+    id: 'ap_cdg',
+    code: 'CDG',
+    continentId: 'europe',
+    name: 'Paris Charles de Gaulle',
+    city: 'Paris',
+    country: 'Prancis',
+    flag: '🇫🇷',
+    isOriginHub: false,
+    distanceKm: 350,
+    rentCost: 65000000000, // Rp 65 Miliar
+    contractDurationSeconds: 55,
+    hourlyRevenue: 6500000000, // Rp 6,5 Miliar / jam
+    requiredPlanes: [{ category: 'jet', count: 2 }],
+    desc: 'Rute bisnis dan mode mewah lintas Selat Inggris LHR ⇄ CDG.'
+  },
+  {
+    id: 'ap_ams',
+    code: 'AMS',
+    continentId: 'europe',
+    name: 'Amsterdam Airport Schiphol',
+    city: 'Amsterdam',
+    country: 'Belanda',
+    flag: '🇳🇱',
+    isOriginHub: false,
+    distanceKm: 370,
+    rentCost: 80000000000, // Rp 80 Miliar
+    contractDurationSeconds: 65,
+    hourlyRevenue: 7800000000, // Rp 7,8 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 1 }],
+    desc: 'Hub logistik dan koneksi utama Eropa Barat LHR ⇄ AMS.'
+  },
+  {
+    id: 'ap_fra',
+    code: 'FRA',
+    continentId: 'europe',
+    name: 'Frankfurt am Main Airport',
+    city: 'Frankfurt',
+    country: 'Jerman',
+    flag: '🇩🇪',
+    isOriginHub: false,
+    distanceKm: 650,
+    rentCost: 115000000000, // Rp 115 Miliar
+    contractDurationSeconds: 80,
+    hourlyRevenue: 11400000000, // Rp 11,4 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 2 }],
+    desc: 'Koridor perbankan sentral dan industri Jerman LHR ⇄ FRA.'
+  },
+  {
+    id: 'ap_zrh',
+    code: 'ZRH',
+    continentId: 'europe',
+    name: 'Zurich International Airport',
+    city: 'Zurich',
+    country: 'Swiss',
+    flag: '🇨🇭',
+    isOriginHub: false,
+    distanceKm: 790,
+    rentCost: 155000000000, // Rp 155 Miliar
+    contractDurationSeconds: 95,
+    hourlyRevenue: 15200000000, // Rp 15,2 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }],
+    desc: 'Penerbangan kelas eksekutif menuju pusat private banking Swiss LHR ⇄ ZRH.'
+  },
+  {
+    id: 'ap_mad',
+    code: 'MAD',
+    continentId: 'europe',
+    name: 'Madrid-Barajas Airport',
+    city: 'Madrid',
+    country: 'Spanyol',
+    flag: '🇪🇸',
+    isOriginHub: false,
+    distanceKm: 1250,
+    rentCost: 210000000000, // Rp 210 Miliar
+    contractDurationSeconds: 115,
+    hourlyRevenue: 20500000000, // Rp 20,5 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }, { category: 'narrow_body', count: 1 }],
+    desc: 'Gerbang utama Semenanjung Iberia dan koneksi transatlantik LHR ⇄ MAD.'
+  },
+  {
+    id: 'ap_fco',
+    code: 'FCO',
+    continentId: 'europe',
+    name: 'Rome Fiumicino Airport',
+    city: 'Roma',
+    country: 'Italia',
+    flag: '🇮🇹',
+    isOriginHub: false,
+    distanceKm: 1440,
+    rentCost: 290000000000, // Rp 290 Miliar
+    contractDurationSeconds: 135,
+    hourlyRevenue: 27500000000, // Rp 27,5 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 2 }],
+    desc: 'Destinasi pariwisata sejarah & ekonomi Mediterania tersibuk LHR ⇄ FCO.'
+  },
+  {
+    id: 'ap_ist',
+    code: 'IST',
+    continentId: 'europe',
+    name: 'Istanbul Grand Airport',
+    city: 'Istanbul',
+    country: 'Turki',
+    flag: '🇹🇷',
+    isOriginHub: false,
+    distanceKm: 2520,
+    rentCost: 420000000000, // Rp 420 Miliar
+    contractDurationSeconds: 160,
+    hourlyRevenue: 38000000000, // Rp 38 Miliar / jam
+    requiredPlanes: [{ category: 'double_deck', count: 1 }],
+    desc: 'Mega-hub persimpangan Eropa dan Asia yang membutuhkan armada Superjumbo LHR ⇄ IST.'
+  },
+
+  // ==================== 7. NORTH AMERICA (6 Hubs: 1 Titik Awal + 5 Rentable) ====================
+  {
+    id: 'ap_jfk',
+    code: 'JFK',
+    continentId: 'north_america',
+    name: 'John F. Kennedy International',
+    city: 'New York',
     country: 'Amerika Serikat',
     flag: '🇺🇸',
-    distanceKm: 16180,
-    category: 'double_deck',
-    requiredCategory: 'double_deck',
-    unlockCost: 650000000000, // Rp 650 Miliar
-    durationSeconds: 3600, // 60 Menit
-    hourlyRevenue: 48000000000, // Rp 48 Miliar / jam
-    desc: 'Penerbangan transpasifik terpanjang dan terpadat di dunia menuju ibu kota finansial Wall Street. Hanya pesawat double deck raksasa yang mampu melayani rute ini CGK - JFK.'
+    isOriginHub: true,
+    distanceKm: 0,
+    rentCost: 0,
+    contractDurationSeconds: 0,
+    hourlyRevenue: 0,
+    requiredPlanes: [],
+    desc: 'Bandara titik awal (Home Base) operasi pesawat Anda di Amerika Utara.'
+  },
+  {
+    id: 'ap_ord',
+    code: 'ORD',
+    continentId: 'north_america',
+    name: "Chicago O'Hare International",
+    city: 'Chicago',
+    country: 'Amerika Serikat',
+    flag: '🇺🇸',
+    isOriginHub: false,
+    distanceKm: 1190,
+    rentCost: 110000000000, // Rp 110 Miliar
+    contractDurationSeconds: 70,
+    hourlyRevenue: 11000000000, // Rp 11 Miliar / jam
+    requiredPlanes: [{ category: 'narrow_body', count: 2 }],
+    desc: 'Rute komersial utama Midwest menghubungkan New York dengan Chicago JFK ⇄ ORD.'
+  },
+  {
+    id: 'ap_mia',
+    code: 'MIA',
+    continentId: 'north_america',
+    name: 'Miami International Airport',
+    city: 'Miami',
+    country: 'Amerika Serikat',
+    flag: '🇺🇸',
+    isOriginHub: false,
+    distanceKm: 1760,
+    rentCost: 165000000000, // Rp 165 Miliar
+    contractDurationSeconds: 90,
+    hourlyRevenue: 16200000000, // Rp 16,2 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }],
+    desc: 'Jalur strategis pantai timur menuju gerbang bisnis Karibia & Amerika Latin JFK ⇄ MIA.'
+  },
+  {
+    id: 'ap_lax',
+    code: 'LAX',
+    continentId: 'north_america',
+    name: 'Los Angeles International',
+    city: 'Los Angeles',
+    country: 'Amerika Serikat',
+    flag: '🇺🇸',
+    isOriginHub: false,
+    distanceKm: 3980,
+    rentCost: 320000000000, // Rp 320 Miliar
+    contractDurationSeconds: 130,
+    hourlyRevenue: 29500000000, // Rp 29,5 Miliar / jam
+    requiredPlanes: [{ category: 'wide_body', count: 1 }, { category: 'narrow_body', count: 1 }],
+    desc: 'Rute transkontinental premium Pantai Timur ke Hollywood & Pantai Barat JFK ⇄ LAX.'
+  },
+  {
+    id: 'ap_sfo',
+    code: 'SFO',
+    continentId: 'north_america',
+    name: 'San Francisco International',
+    city: 'San Francisco',
+    country: 'Amerika Serikat',
+    flag: '🇺🇸',
+    isOriginHub: false,
+    distanceKm: 4160,
+    rentCost: 380000000000, // Rp 380 Miliar
+    contractDurationSeconds: 145,
+    hourlyRevenue: 35000000000, // Rp 35 Miliar / jam
+    requiredPlanes: [{ category: 'double_deck', count: 1 }],
+    desc: 'Penerbangan eksekutif menuju pusat teknologi Silicon Valley JFK ⇄ SFO.'
+  },
+  {
+    id: 'ap_yyz',
+    code: 'YYZ',
+    continentId: 'north_america',
+    name: 'Toronto Pearson International',
+    city: 'Toronto',
+    country: 'Kanada',
+    flag: '🇨🇦',
+    isOriginHub: false,
+    distanceKm: 590,
+    rentCost: 460000000000, // Rp 460 Miliar
+    contractDurationSeconds: 160,
+    hourlyRevenue: 42000000000, // Rp 42 Miliar / jam
+    requiredPlanes: [{ category: 'double_deck', count: 1 }, { category: 'narrow_body', count: 1 }],
+    desc: 'Rute lintas perbatasan Amerika Utara tersibuk menghubungkan New York dan pusat finansial Kanada JFK ⇄ YYZ.'
   }
 ];
 
