@@ -4840,6 +4840,20 @@ const COLLECTIONS_CATALOG = {
       "price": 5000000000000,
       "prestige": 1200000,
       "icon": "👑"
+    },
+    {
+      "id": "jwl_21",
+      "name": "Leviev's Vivid Bright Yellow diamond pendant",
+      "price": 165000000000,
+      "prestige": 40000,
+      "icon": "💎"
+    },
+    {
+      "id": "jwl_22",
+      "name": "Briollete Diamond Necklace",
+      "price": 185000000000,
+      "prestige": 45000,
+      "icon": "💎"
     }
   ]
 };

@@ -661,7 +661,7 @@ class GameEngine {
           const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
           const reqAum = this.getHedgeFundRequiredAum(biz.level || 1);
           const totalAum = biz.ownCapital + biz.investorAum;
-          if (totalAum < reqAum) {
+          if (biz.acceptingInvestors !== false && totalAum < reqAum) {
             const variance = 0.92 + (Math.random() * 0.16);
             const growth = Math.round(hourlyAumRate * hours * variance);
             const room = reqAum - totalAum;
@@ -893,7 +893,7 @@ class GameEngine {
             }
             const reqAum = this.getHedgeFundRequiredAum(biz.level || 1);
             const totalAum = biz.ownCapital + biz.investorAum;
-            if (totalAum < reqAum) {
+            if (biz.acceptingInvestors !== false && totalAum < reqAum) {
               const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
               const offlineGrowth = Math.round(hourlyAumRate * cappedHours);
               const room = reqAum - totalAum;
@@ -1082,6 +1082,7 @@ class GameEngine {
               if (typeof biz.investorAum !== 'number') biz.investorAum = 25000000000;
               if (!biz.strategyId) biz.strategyId = 'arbitrage';
               if (typeof biz.marketAlpha !== 'number') biz.marketAlpha = 1.0;
+              if (typeof biz.acceptingInvestors !== 'boolean') biz.acceptingInvestors = true;
             }
             if (biz.sectorId === 'airline') {
               if (!Array.isArray(biz.planes) || biz.planes.length === 0) {
@@ -2844,6 +2845,7 @@ Object.assign(GameEngine.prototype, {
       investorAum: sector.isHedgeFund ? (sector.initialInvestorAum || 25000000000) : 0,
       strategyId: sector.isHedgeFund ? 'arbitrage' : undefined,
       marketAlpha: sector.isHedgeFund ? 1.0 : undefined,
+      acceptingInvestors: sector.isHedgeFund ? true : undefined,
       workstations: sector.isTech ? 15 : 0,
       employees: sector.isTech ? { dev: 4, lead: 1, designer: 4, tester: 2 } : null,
       activeProject: null,
@@ -3668,6 +3670,23 @@ Object.assign(GameEngine.prototype, {
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
   },
 
+  toggleHedgeFundInvestorIntake(instanceId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'hedge_fund') return;
+
+    biz.acceptingInvestors = biz.acceptingInvestors === false ? true : false;
+    window.sound.playClick();
+    this.showToast(
+      biz.acceptingInvestors
+        ? '🟢 Penerimaan dana nasabah (LP) dibuka kembali!'
+        : '🔴 Penerimaan dana nasabah (LP) ditutup. Dana investor otomatis berhenti bertambah.',
+      'info'
+    );
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
   withdrawHedgeFundCapital(instanceId, amount) {
     const biz = this.state.businesses.find(b => b.instanceId === instanceId);
     if (!biz || biz.sectorId !== 'hedge_fund') return;
@@ -3951,6 +3970,42 @@ Object.assign(GameEngine.prototype, {
 
     window.sound.playCash();
     this.showToast(`✈️ Berhasil membeli armada pesawat baru: ${model.name}! Siap dipakai untuk Launch Flight.`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  sellAirlinePlane(instanceId, planeId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || !Array.isArray(biz.planes)) return;
+
+    const planeIdx = biz.planes.findIndex(p => p.id === planeId);
+    if (planeIdx === -1) return;
+    const plane = biz.planes[planeIdx];
+
+    const stats = this.getAirlineOperatingStats(biz);
+    if (stats.assignedPlaneIds && stats.assignedPlaneIds.has(plane.id)) {
+      window.sound.playError();
+      this.showToast('⚠️ Pesawat sedang bertugas di rute penerbangan! Hentikan rute tersebut terlebih dahulu sebelum menjual.', 'error');
+      return;
+    }
+
+    if (plane.maintenanceInProgress) {
+      window.sound.playError();
+      this.showToast('⚠️ Pesawat sedang menjalani maintenance di hangar. Tunggu sampai selesai sebelum menjual.', 'error');
+      return;
+    }
+
+    const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined'
+      ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === plane.modelId)
+      : null;
+    const sellPrice = model ? Math.round(model.price * 0.75) : 0;
+
+    biz.planes.splice(planeIdx, 1);
+    this.state.cash += sellPrice;
+
+    window.sound.playCash();
+    this.showToast(`💸 Berhasil menjual ${model ? model.name : 'pesawat'} seharga ${this.formatCompact(sellPrice)}!`, 'success');
     this.saveGame();
     this.render();
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
@@ -8559,7 +8614,20 @@ Object.assign(GameEngine.prototype, {
             </div>
             <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
               <span class="text-slate-400">Arus Masuk Investor Otomatis:</span>
-              <span class="font-bold ${isAumMet ? 'text-amber-400' : 'text-blue-400'}">${isAumMet ? 'Mentok (Upgrade Level)' : `+${this.formatCompact(aumGrowthRate)}/jam`}</span>
+              <span class="font-bold ${biz.acceptingInvestors === false ? 'text-rose-400' : (isAumMet ? 'text-amber-400' : 'text-blue-400')}">${biz.acceptingInvestors === false ? 'Ditutup (Tidak Menerima LP)' : (isAumMet ? 'Mentok (Upgrade Level)' : `+${this.formatCompact(aumGrowthRate)}/jam`)}</span>
+            </div>
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px]">
+              <div>
+                <div class="font-bold text-slate-200">Penerimaan Dana Nasabah (LP)</div>
+                <div class="text-[10px] text-slate-400">${biz.acceptingInvestors === false ? 'Ditutup: hanya mengelola dana yang sudah masuk.' : 'Terbuka: otomatis menerima tambahan dana investor.'}</div>
+              </div>
+              <button onclick="game.toggleHedgeFundInvestorIntake('${biz.instanceId}')" class="btn-press px-2.5 py-1.5 rounded-lg font-black text-[10px] shrink-0 transition ${
+                biz.acceptingInvestors === false
+                  ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-sm'
+              }">
+                ${biz.acceptingInvestors === false ? '🔴 Ditutup' : '🟢 Menerima'}
+              </button>
             </div>
             <div class="grid grid-cols-3 gap-1.5 pt-1">
               <button onclick="game.addHedgeFundCapital('${biz.instanceId}', 5000000000)" class="btn-press py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px]">
@@ -9774,6 +9842,15 @@ Object.assign(GameEngine.prototype, {
                     🔧 Servis (${this.formatDuration(model.maintenanceDurationSeconds || 30)})
                   </button>
                 ` : (!maintProg ? `<span class="text-emerald-400 font-bold text-[10px] shrink-0">✓ 100% Laik</span>` : '')}
+              </div>
+              <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-800/60">
+                <button onclick="game.sellAirlinePlane('${biz.instanceId}', '${plane.id}')" class="btn-press px-2.5 py-1 rounded-lg text-[10px] font-bold transition ${
+                  hasRoute || maintProg
+                    ? 'bg-slate-900 text-slate-500 border border-slate-800'
+                    : 'bg-slate-800 hover:bg-rose-900/40 text-slate-300 hover:text-rose-300 border border-slate-700'
+                }">
+                  ${hasRoute ? '🔒 Sedang Bertugas' : (maintProg ? '🔒 Dalam Servis' : `Jual Pesawat (${this.formatCompact(Math.round(model.price * 0.75))})`)}
+                </button>
               </div>
             </div>
           `;

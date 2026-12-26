@@ -659,7 +659,7 @@ class GameEngine {
           const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
           const reqAum = this.getHedgeFundRequiredAum(biz.level || 1);
           const totalAum = biz.ownCapital + biz.investorAum;
-          if (totalAum < reqAum) {
+          if (biz.acceptingInvestors !== false && totalAum < reqAum) {
             const variance = 0.92 + (Math.random() * 0.16);
             const growth = Math.round(hourlyAumRate * hours * variance);
             const room = reqAum - totalAum;
@@ -891,7 +891,7 @@ class GameEngine {
             }
             const reqAum = this.getHedgeFundRequiredAum(biz.level || 1);
             const totalAum = biz.ownCapital + biz.investorAum;
-            if (totalAum < reqAum) {
+            if (biz.acceptingInvestors !== false && totalAum < reqAum) {
               const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
               const offlineGrowth = Math.round(hourlyAumRate * cappedHours);
               const room = reqAum - totalAum;
@@ -1080,6 +1080,7 @@ class GameEngine {
               if (typeof biz.investorAum !== 'number') biz.investorAum = 25000000000;
               if (!biz.strategyId) biz.strategyId = 'arbitrage';
               if (typeof biz.marketAlpha !== 'number') biz.marketAlpha = 1.0;
+              if (typeof biz.acceptingInvestors !== 'boolean') biz.acceptingInvestors = true;
             }
             if (biz.sectorId === 'airline') {
               if (!Array.isArray(biz.planes) || biz.planes.length === 0) {

@@ -204,6 +204,7 @@ Object.assign(GameEngine.prototype, {
       investorAum: sector.isHedgeFund ? (sector.initialInvestorAum || 25000000000) : 0,
       strategyId: sector.isHedgeFund ? 'arbitrage' : undefined,
       marketAlpha: sector.isHedgeFund ? 1.0 : undefined,
+      acceptingInvestors: sector.isHedgeFund ? true : undefined,
       workstations: sector.isTech ? 15 : 0,
       employees: sector.isTech ? { dev: 4, lead: 1, designer: 4, tester: 2 } : null,
       activeProject: null,
@@ -1028,6 +1029,23 @@ Object.assign(GameEngine.prototype, {
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
   },
 
+  toggleHedgeFundInvestorIntake(instanceId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || biz.sectorId !== 'hedge_fund') return;
+
+    biz.acceptingInvestors = biz.acceptingInvestors === false ? true : false;
+    window.sound.playClick();
+    this.showToast(
+      biz.acceptingInvestors
+        ? '🟢 Penerimaan dana nasabah (LP) dibuka kembali!'
+        : '🔴 Penerimaan dana nasabah (LP) ditutup. Dana investor otomatis berhenti bertambah.',
+      'info'
+    );
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
   withdrawHedgeFundCapital(instanceId, amount) {
     const biz = this.state.businesses.find(b => b.instanceId === instanceId);
     if (!biz || biz.sectorId !== 'hedge_fund') return;
@@ -1311,6 +1329,42 @@ Object.assign(GameEngine.prototype, {
 
     window.sound.playCash();
     this.showToast(`✈️ Berhasil membeli armada pesawat baru: ${model.name}! Siap dipakai untuk Launch Flight.`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  sellAirlinePlane(instanceId, planeId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || !Array.isArray(biz.planes)) return;
+
+    const planeIdx = biz.planes.findIndex(p => p.id === planeId);
+    if (planeIdx === -1) return;
+    const plane = biz.planes[planeIdx];
+
+    const stats = this.getAirlineOperatingStats(biz);
+    if (stats.assignedPlaneIds && stats.assignedPlaneIds.has(plane.id)) {
+      window.sound.playError();
+      this.showToast('⚠️ Pesawat sedang bertugas di rute penerbangan! Hentikan rute tersebut terlebih dahulu sebelum menjual.', 'error');
+      return;
+    }
+
+    if (plane.maintenanceInProgress) {
+      window.sound.playError();
+      this.showToast('⚠️ Pesawat sedang menjalani maintenance di hangar. Tunggu sampai selesai sebelum menjual.', 'error');
+      return;
+    }
+
+    const model = typeof AIRLINE_AIRCRAFT_CATALOG !== 'undefined'
+      ? AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === plane.modelId)
+      : null;
+    const sellPrice = model ? Math.round(model.price * 0.75) : 0;
+
+    biz.planes.splice(planeIdx, 1);
+    this.state.cash += sellPrice;
+
+    window.sound.playCash();
+    this.showToast(`💸 Berhasil menjual ${model ? model.name : 'pesawat'} seharga ${this.formatCompact(sellPrice)}!`, 'success');
     this.saveGame();
     this.render();
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
