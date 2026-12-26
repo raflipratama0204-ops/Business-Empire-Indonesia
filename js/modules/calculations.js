@@ -153,6 +153,9 @@ Object.assign(GameEngine.prototype, {
           if (ap) val += (ap.rentCost || 0) * 0.8;
         });
       }
+      if (biz.internationalLicense && typeof AIRLINE_INTERNATIONAL_CONFIG !== 'undefined') {
+        val += (AIRLINE_INTERNATIONAL_CONFIG.licenseCost || 0) * 0.85;
+      }
     }
 
     if ((sector.isOil || biz.sectorId === 'oil') && biz.facilities) {
@@ -270,7 +273,17 @@ Object.assign(GameEngine.prototype, {
         groundedPlanesCount: 0,
         inMaintenancePlanesCount: 0,
         unlockedContinentsCount: 0,
+        totalContinentsCount: 7,
         rentedAirportsCount: 0,
+        totalRentableAirportsCount: 32,
+        allContinentsUnlocked: false,
+        allAirportsRented: false,
+        canBuyInternationalLicense: false,
+        internationalLicense: false,
+        intlLaunchedCount: 0,
+        intlOperatingCount: 0,
+        intlGrossRevenue: 0,
+        intlRouteDetails: [],
         launchedAirportsCount: 0,
         operatingRoutesCount: 0,
         signingCount: 0,
@@ -377,6 +390,64 @@ Object.assign(GameEngine.prototype, {
       }
     });
 
+    const intlRoutes = biz.internationalRoutes || {};
+    const intlCatalog = typeof AIRLINE_INTERNATIONAL_ROUTES !== 'undefined' ? AIRLINE_INTERNATIONAL_ROUTES : [];
+    const intlRouteDetails = [];
+    let intlLaunchedCount = 0;
+    let intlOperatingCount = 0;
+    let intlGrossRevenue = 0;
+
+    if (biz.internationalLicense) {
+      intlCatalog.forEach(route => {
+        const rState = intlRoutes[route.id];
+        if (!rState || !rState.launched) return;
+        intlLaunchedCount++;
+        const assignedIds = Array.isArray(rState.assignedPlaneIds) ? rState.assignedPlaneIds : [];
+        assignedIds.forEach(id => assignedPlaneIds.add(id));
+
+        const assignedPlanes = assignedIds.map(id => planes.find(p => p.id === id)).filter(Boolean);
+        const hasAllPlanes = assignedPlanes.length === assignedIds.length && assignedPlanes.length > 0;
+        const anyInMaintenance = assignedPlanes.some(p => !!p.maintenanceInProgress);
+        const anyGrounded = assignedPlanes.some(p => !!p.isGrounded);
+
+        let isOperating = false;
+        let reason = 'flying';
+        let rev = 0;
+
+        if (!hasAllPlanes) {
+          reason = 'no_plane';
+        } else if (anyInMaintenance) {
+          reason = 'maintenance';
+        } else if (anyGrounded) {
+          reason = 'grounded';
+        } else {
+          isOperating = true;
+          rev = route.hourlyRevenue || 0;
+          grossRevenue += rev;
+          intlGrossRevenue += rev;
+          operatingRoutesCount++;
+          intlOperatingCount++;
+        }
+
+        intlRouteDetails.push({
+          route,
+          rState,
+          assignedPlanes,
+          isOperating,
+          reason,
+          revenue: rev
+        });
+      });
+    }
+
+    const continentsCatalog = typeof AIRLINE_CONTINENTS !== 'undefined' ? AIRLINE_CONTINENTS : [];
+    const rentableCatalog = typeof AIRLINE_AIRPORTS_CATALOG !== 'undefined'
+      ? AIRLINE_AIRPORTS_CATALOG.filter(a => !a.isOriginHub)
+      : [];
+    const allContinentsUnlocked = continentsCatalog.length > 0 && continentsCatalog.every(c => unlockedContinents.includes(c.id));
+    const allAirportsRented = rentableCatalog.length > 0 && rentableCatalog.every(a => !!rentedAirports[a.id]);
+    const canBuyInternationalLicense = !biz.internationalLicense && allContinentsUnlocked && allAirportsRented;
+
     const netRevenue = Math.max(0, grossRevenue - totalMaintenanceCost);
 
     return {
@@ -385,7 +456,17 @@ Object.assign(GameEngine.prototype, {
       groundedPlanesCount,
       inMaintenancePlanesCount,
       unlockedContinentsCount: unlockedContinents.length,
+      totalContinentsCount: continentsCatalog.length,
       rentedAirportsCount: Object.keys(rentedAirports).length,
+      totalRentableAirportsCount: rentableCatalog.length,
+      allContinentsUnlocked,
+      allAirportsRented,
+      canBuyInternationalLicense,
+      internationalLicense: !!biz.internationalLicense,
+      intlLaunchedCount,
+      intlOperatingCount,
+      intlGrossRevenue,
+      intlRouteDetails,
       launchedAirportsCount,
       operatingRoutesCount,
       signingCount: Object.keys(airportSignings).length,

@@ -606,7 +606,7 @@ class GameEngine {
           biz.vehicles = biz.vehicles.filter(v => {
             const cat = TAXI_FLEET_VEHICLES.find(x => x.id === v.modelId);
             if (!cat) return false;
-            v.km += Math.floor((180 + Math.random() * 120) * hours);
+            v.km += (180 + Math.random() * 120) * hours;
             if (v.km >= cat.maxKm) {
               retiredCount++;
               return false; // Auto-retire: langsung pensiun & keluar dari armada
@@ -622,7 +622,7 @@ class GameEngine {
           biz.trucks = biz.trucks.filter(t => {
             const cat = LOGISTICS_FLEET_VEHICLES.find(x => x.id === t.modelId);
             if (!cat) return false;
-            t.km += Math.floor((220 + Math.random() * 140) * hours);
+            t.km += (220 + Math.random() * 140) * hours;
             if (t.km >= cat.maxKm) {
               retiredCount++;
               return false; // Auto-retire: langsung pensiun & keluar dari garasi
@@ -640,9 +640,12 @@ class GameEngine {
             biz.customerDeposits = 1500000000;
           }
           const hourlyRate = this.getBankDepositGrowthRate(biz);
-          const variance = 0.95 + (Math.random() * 0.1);
-          const growth = Math.round(hourlyRate * hours * variance);
-          biz.customerDeposits += growth;
+          const reqDep = this.getBankRequiredCustomerDeposits(biz.level || 1);
+          if (biz.customerDeposits < reqDep) {
+            const variance = 0.95 + (Math.random() * 0.1);
+            const growth = Math.round(hourlyRate * hours * variance);
+            biz.customerDeposits = Math.min(reqDep, biz.customerDeposits + growth);
+          }
         }
 
         // Pertumbuhan organik dana investor eksternal (LP AUM) Hedge Fund
@@ -654,9 +657,14 @@ class GameEngine {
             biz.ownCapital = 15000000000;
           }
           const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
-          const variance = 0.92 + (Math.random() * 0.16);
-          const growth = Math.round(hourlyAumRate * hours * variance);
-          biz.investorAum += growth;
+          const reqAum = this.getHedgeFundRequiredAum(biz.level || 1);
+          const totalAum = biz.ownCapital + biz.investorAum;
+          if (totalAum < reqAum) {
+            const variance = 0.92 + (Math.random() * 0.16);
+            const growth = Math.round(hourlyAumRate * hours * variance);
+            const room = reqAum - totalAum;
+            biz.investorAum += Math.min(room, growth);
+          }
         }
 
         // Pemeliharaan & Pengurangan Jam Terbang Armada Pesawat Maskapai Penerbangan
@@ -716,7 +724,7 @@ class GameEngine {
     for (const [id, val] of Object.entries(this.state.properties)) {
       const pData = this.getPropertyData(id);
       if (pData.count > 0 && pData.condition > 40) {
-        pData.condition = Math.max(40, Math.round((pData.condition - (0.15 * hours)) * 10) / 10);
+        pData.condition = Math.max(40, pData.condition - (0.15 * hours));
       }
     }
 
@@ -847,21 +855,48 @@ class GameEngine {
       // Pertumbuhan organik simpanan nasabah bank komersial selama offline
       if (Array.isArray(this.state.businesses) && cappedHours > 0) {
         this.state.businesses.forEach(biz => {
+          if (biz.vehicles) {
+            biz.vehicles = biz.vehicles.filter(v => {
+              const cat = TAXI_FLEET_VEHICLES.find(x => x.id === v.modelId);
+              if (!cat) return false;
+              v.km += 240 * cappedHours;
+              return v.km < cat.maxKm;
+            });
+          }
+          if (biz.trucks) {
+            biz.trucks = biz.trucks.filter(t => {
+              const cat = LOGISTICS_FLEET_VEHICLES.find(x => x.id === t.modelId);
+              if (!cat) return false;
+              t.km += 290 * cappedHours;
+              return t.km < cat.maxKm;
+            });
+          }
           if (biz.sectorId === 'bank') {
             if (typeof biz.customerDeposits !== 'number') {
               biz.customerDeposits = 1500000000;
             }
-            const hourlyRate = this.getBankDepositGrowthRate(biz);
-            const offlineGrowth = Math.round(hourlyRate * cappedHours);
-            biz.customerDeposits += offlineGrowth;
+            const reqDep = this.getBankRequiredCustomerDeposits(biz.level || 1);
+            if (biz.customerDeposits < reqDep) {
+              const hourlyRate = this.getBankDepositGrowthRate(biz);
+              const offlineGrowth = Math.round(hourlyRate * cappedHours);
+              biz.customerDeposits = Math.min(reqDep, biz.customerDeposits + offlineGrowth);
+            }
           }
           if (biz.sectorId === 'hedge_fund') {
             if (typeof biz.investorAum !== 'number') {
               biz.investorAum = 25000000000;
             }
-            const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
-            const offlineGrowth = Math.round(hourlyAumRate * cappedHours);
-            biz.investorAum += offlineGrowth;
+            if (typeof biz.ownCapital !== 'number') {
+              biz.ownCapital = 15000000000;
+            }
+            const reqAum = this.getHedgeFundRequiredAum(biz.level || 1);
+            const totalAum = biz.ownCapital + biz.investorAum;
+            if (totalAum < reqAum) {
+              const hourlyAumRate = this.getHedgeFundAumGrowthRate(biz);
+              const offlineGrowth = Math.round(hourlyAumRate * cappedHours);
+              const room = reqAum - totalAum;
+              biz.investorAum += Math.min(room, offlineGrowth);
+            }
           }
           if (biz.sectorId === 'airline' && Array.isArray(biz.planes)) {
             biz.planes.forEach(p => {
@@ -898,6 +933,16 @@ class GameEngine {
             biz.allTimeEarnings = (biz.allTimeEarnings || 0) + bizEarned;
           }
         });
+      }
+
+      // Degradasi kondisi fisik properti selama offline
+      if (this.state.properties && cappedHours > 0) {
+        for (const [id] of Object.entries(this.state.properties)) {
+          const pData = this.getPropertyData(id);
+          if (pData.count > 0 && pData.condition > 40) {
+            pData.condition = Math.max(40, pData.condition - (0.15 * cappedHours));
+          }
+        }
       }
 
       const hourlyIncome = this.calculateHourlyIncome();
@@ -1053,6 +1098,8 @@ class GameEngine {
               }
               if (!Array.isArray(biz.unlockedContinents)) biz.unlockedContinents = [];
               if (!biz.rentedAirports || typeof biz.rentedAirports !== 'object') biz.rentedAirports = {};
+              if (typeof biz.internationalLicense !== 'boolean') biz.internationalLicense = false;
+              if (!biz.internationalRoutes || typeof biz.internationalRoutes !== 'object') biz.internationalRoutes = {};
               if (!biz.airportSignings || typeof biz.airportSignings !== 'object') biz.airportSignings = {};
               if (!biz.selectedContinentId) biz.selectedContinentId = 'asia';
 

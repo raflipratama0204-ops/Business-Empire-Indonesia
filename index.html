@@ -12,10 +12,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Business Empire">
   <meta name="theme-color" content="#020617">
-  <!-- Google Fonts: Inter -->
+  <!-- Google Fonts: Plus Jakarta Sans & Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Custom Stylesheet -->
@@ -33,49 +33,56 @@
     <header class="app-header p-3 pb-2 sm:p-4 sm:pb-2 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 sticky top-0 z-20">
       
       <!-- Top Row: Rank & Speed Controls -->
-      <div class="flex items-center justify-between gap-1 mb-2">
-        <div class="flex items-center gap-1.5 px-2 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 text-xs min-w-0 flex-shrink truncate">
+      <div class="flex items-center justify-between gap-1.5 mb-2.5">
+        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-700/70 shadow-sm text-xs min-w-0 flex-shrink truncate">
           <span id="header-rank-badge" class="text-xs sm:text-sm flex-shrink-0">🌱</span>
-          <span id="header-rank-title" class="font-bold text-slate-200 text-[11px] sm:text-xs truncate">Pemula Finansial</span>
+          <span id="header-rank-title" class="font-bold text-slate-100 text-[11px] sm:text-xs truncate">Pemula Finansial</span>
         </div>
 
         <div class="flex items-center gap-1 flex-shrink-0">
           <span id="header-game-time" class="text-[10px] sm:text-[11px] font-mono text-slate-400 mr-0.5 whitespace-nowrap">Hari 1, 00:00</span>
           
           <!-- Speed Controls -->
-          <div class="flex items-center bg-slate-900 p-0.5 rounded-lg border border-slate-800">
-            <button id="speed-btn-1" onclick="game.setSpeed(1)" class="px-1.5 py-0.5 text-[10px] sm:text-xs font-bold rounded bg-emerald-500 text-slate-950">1x</button>
-            <button id="speed-btn-5" onclick="game.setSpeed(5)" class="px-1.5 py-0.5 text-[10px] sm:text-xs font-semibold rounded bg-slate-800 text-slate-300 hover:bg-slate-700">5x</button>
-            <button id="speed-btn-60" onclick="game.setSpeed(60)" class="px-1.5 py-0.5 text-[10px] sm:text-xs font-semibold rounded bg-slate-800 text-slate-300 hover:bg-slate-700">60x</button>
+          <div class="flex items-center bg-slate-950/90 p-0.5 rounded-xl border border-slate-800/90 shadow-inner">
+            <button id="speed-btn-1" onclick="game.setSpeed(1)" class="px-1.5 py-0.5 text-[10px] sm:text-xs font-bold rounded-lg bg-emerald-500 text-slate-950">1x</button>
+            <button id="speed-btn-5" onclick="game.setSpeed(5)" class="px-1.5 py-0.5 text-[10px] sm:text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700">5x</button>
+            <button id="speed-btn-60" onclick="game.setSpeed(60)" class="px-1.5 py-0.5 text-[10px] sm:text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700">60x</button>
           </div>
 
           <!-- Skip Hour Button -->
-          <button onclick="game.skipHour()" title="Lewati 1 Jam" class="btn-press px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-lg bg-blue-600/30 hover:bg-blue-600/50 border border-blue-500/40 text-blue-300 text-[10px] sm:text-xs font-bold flex items-center gap-0.5 whitespace-nowrap">
+          <button onclick="game.skipHour()" title="Lewati 1 Jam" class="btn-press px-2 py-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 text-[10px] sm:text-xs font-bold flex items-center gap-0.5 whitespace-nowrap">
             ⏩ +1J
           </button>
 
           <!-- Audio Toggle -->
-          <button id="sound-toggle-btn" onclick="const enabled = sound.toggle(); this.innerText = enabled ? '🔊' : '🔇';" class="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-slate-800 flex items-center justify-center text-xs text-slate-300 hover:bg-slate-700 flex-shrink-0">
+          <button id="sound-toggle-btn" onclick="const enabled = sound.toggle(); this.innerText = enabled ? '🔊' : '🔇';" class="btn-press w-7 h-7 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-center text-xs text-slate-300 hover:bg-slate-800 flex-shrink-0">
             🔊
           </button>
         </div>
       </div>
 
       <!-- Main Balance Dashboard Card (Hanya muncul di Tab Beranda / Home) -->
-      <div id="header-networth-card" class="p-3.5 rounded-2xl bg-gradient-to-br from-slate-800/95 to-slate-900 border border-slate-700/60 shadow-lg mb-2 view-transition">
-        <div class="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Total Kekayaan Bersih (Net Worth)</div>
-        <div id="header-networth" class="text-2xl font-black text-white glow-green tracking-tight my-0.5">Rp 8.000.000</div>
+      <div id="header-networth-card" class="wealth-hero-card p-4 rounded-2xl mb-2.5 view-transition">
+        <div class="relative z-10 flex items-center justify-between">
+          <div class="text-[10px] text-emerald-300/85 uppercase tracking-[0.14em] font-extrabold">Total Kekayaan Bersih</div>
+          <span class="px-2 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-400/25 text-[9px] font-black text-emerald-300 tracking-wider uppercase">Net Worth</span>
+        </div>
+        <div id="header-networth" class="relative z-10 text-[1.75rem] leading-tight font-extrabold text-white glow-green tracking-tight mt-1">Rp 8.000.000</div>
       </div>
 
       <!-- Compact Cash & Hourly Bar (Selalu ada di setiap tab untuk info uang yang dimiliki) -->
-      <div id="header-cash-bar" class="p-2.5 px-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between text-xs shadow-sm">
-        <div>
-          <span class="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">Uang Kas Tunai</span>
-          <span id="header-cash" class="font-black text-emerald-400 text-sm">Rp 8.000.000</span>
+      <div id="header-cash-bar" class="cash-strip-bar py-2.5 px-3.5 rounded-2xl flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,232,138,0.85)] shrink-0"></span>
+          <div>
+            <span class="text-slate-400 block text-[9.5px] uppercase font-bold tracking-[0.1em]">Uang Kas Tunai</span>
+            <span id="header-cash" class="font-extrabold text-emerald-400 text-sm">Rp 8.000.000</span>
+          </div>
         </div>
+        <div class="h-6 w-px bg-slate-800/90"></div>
         <div class="text-right">
-          <span class="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">Arus Kas Masuk</span>
-          <span id="header-hourly" class="font-bold text-slate-200 text-xs">+Rp 0/jam</span>
+          <span class="text-slate-400 block text-[9.5px] uppercase font-bold tracking-[0.1em]">Arus Kas Masuk</span>
+          <span id="header-hourly" class="font-bold text-slate-100 text-xs">+Rp 0/jam</span>
         </div>
       </div>
     </header>
@@ -86,58 +93,58 @@
       <!-- TAB 0: BERANDA / HOME (Menampilkan Total Kekayaan Bersih, Ringkasan Portofolio & Freelance) -->
       <section id="tab-home" class="tab-content-panel space-y-3">
         <!-- Quick Side Hustle / Clicker Widget -->
-        <div class="glass-panel p-3 rounded-2xl border border-slate-800 flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-lg">
+        <div class="glass-panel p-3.5 rounded-2xl flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-400/30 flex items-center justify-center text-xl shadow-inner shrink-0">
               💼
             </div>
-            <div>
-              <div class="font-bold text-white text-xs">Proyek Freelance Cepat</div>
-              <div id="click-reward-val" class="text-[11px] text-emerald-400 font-semibold">+Rp 50.000 / klik</div>
+            <div class="min-w-0">
+              <div class="font-extrabold text-white text-xs truncate">Proyek Freelance Cepat</div>
+              <div id="click-reward-val" class="text-[11px] text-emerald-400 font-bold">+Rp 50.000 / klik</div>
             </div>
           </div>
 
-          <div class="flex items-center gap-2">
-            <button onclick="game.upgradeClickWork()" title="Tingkatkan Tarif Freelance" class="btn-press px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700">
-              ⚡ Upgrade
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="game.upgradeClickWork()" title="Tingkatkan Tarif Freelance" class="btn-press px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700/80">
+              ⚡ Up
             </button>
-            <button id="hustle-click-btn" class="btn-press px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-md shadow-emerald-500/20 flex items-center gap-1">
+            <button id="hustle-click-btn" class="btn-press px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:brightness-110 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 flex items-center gap-1">
               <span>Kerjakan!</span> 🚀
             </button>
           </div>
         </div>
 
         <!-- Breakdown Total Kekayaan -->
-        <div class="glass-panel p-4 rounded-2xl border border-slate-800 space-y-2.5 shadow-md">
-          <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-            <h3 class="text-xs uppercase tracking-wider font-extrabold text-slate-400">Komposisi Kekayaan Finansial</h3>
-            <span class="text-[11px] text-slate-500">Valuasi Real-Time</span>
+        <div class="glass-panel p-4 rounded-2xl space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800/80 pb-2">
+            <h3 class="text-[11px] uppercase tracking-[0.12em] font-extrabold text-slate-300">Komposisi Kekayaan</h3>
+            <span class="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[10px] font-semibold text-emerald-400">● Live</span>
           </div>
 
           <div class="grid grid-cols-2 gap-2.5 text-xs">
-            <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80">
-              <span class="text-slate-400 block text-[11px]">💵 Kas Likuid</span>
-              <span id="home-val-cash" class="font-bold text-white">Rp 8.000.000</span>
+            <div class="stat-tile stat-tile-emerald p-3 rounded-xl">
+              <span class="text-slate-400 block text-[10.5px] font-medium">💵 Kas Likuid</span>
+              <span id="home-val-cash" class="font-extrabold text-white text-sm mt-0.5 block">Rp 8.000.000</span>
             </div>
-            <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80">
-              <span class="text-slate-400 block text-[11px]">🏢 Valuasi Bisnis</span>
-              <span id="home-val-biz" class="font-bold text-emerald-400">Rp 0</span>
+            <div class="stat-tile stat-tile-teal p-3 rounded-xl">
+              <span class="text-slate-400 block text-[10.5px] font-medium">🏢 Valuasi Bisnis</span>
+              <span id="home-val-biz" class="font-extrabold text-emerald-400 text-sm mt-0.5 block">Rp 0</span>
             </div>
-            <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80">
-              <span class="text-slate-400 block text-[11px]">📈 Portofolio Saham</span>
-              <span id="home-val-stocks" class="font-bold text-emerald-400">Rp 0</span>
+            <div class="stat-tile stat-tile-blue p-3 rounded-xl">
+              <span class="text-slate-400 block text-[10.5px] font-medium">📈 Portofolio Saham</span>
+              <span id="home-val-stocks" class="font-extrabold text-sky-400 text-sm mt-0.5 block">Rp 0</span>
             </div>
-            <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80">
-              <span class="text-slate-400 block text-[11px]">🪙 Aset Kripto</span>
-              <span id="home-val-crypto" class="font-bold text-amber-400">Rp 0</span>
+            <div class="stat-tile stat-tile-amber p-3 rounded-xl">
+              <span class="text-slate-400 block text-[10.5px] font-medium">🪙 Aset Kripto</span>
+              <span id="home-val-crypto" class="font-extrabold text-amber-400 text-sm mt-0.5 block">Rp 0</span>
             </div>
-            <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80">
-              <span class="text-slate-400 block text-[11px]">🏠 Portofolio Real Estate</span>
-              <span id="home-val-property" class="font-bold text-blue-400">Rp 0</span>
+            <div class="stat-tile stat-tile-indigo p-3 rounded-xl">
+              <span class="text-slate-400 block text-[10.5px] font-medium">🏠 Real Estate</span>
+              <span id="home-val-property" class="font-extrabold text-indigo-300 text-sm mt-0.5 block">Rp 0</span>
             </div>
-            <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80">
-              <span class="text-slate-400 block text-[11px]">🏎️ Koleksi Kemewahan</span>
-              <span id="home-val-luxury" class="font-bold text-purple-400">Rp 0</span>
+            <div class="stat-tile stat-tile-purple p-3 rounded-xl">
+              <span class="text-slate-400 block text-[10.5px] font-medium">🏎️ Koleksi Mewah</span>
+              <span id="home-val-luxury" class="font-extrabold text-purple-300 text-sm mt-0.5 block">Rp 0</span>
             </div>
           </div>
         </div>
@@ -880,6 +887,31 @@
             <button onclick="game.closeAssignGroupModal(); game.openBusinessGroupModal();" class="btn-press text-[11px] text-emerald-400 hover:underline font-bold">+ Buat Grup Baru</button>
             <button onclick="game.closeAssignGroupModal()" class="btn-press px-4 py-1.5 rounded-xl bg-slate-800 text-slate-300 font-bold text-xs">Tutup</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: DETAIL ITEM KOLEKSI -->
+    <div id="collection-detail-modal" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-4" onclick="if(event.target===this) game.closeCollectionItemModal()">
+      <div class="modal-card bg-slate-900 border border-amber-500/40 rounded-3xl w-full max-w-sm p-5 shadow-2xl space-y-4 relative">
+        <button onclick="game.closeCollectionItemModal()" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center text-sm font-bold z-10">✕</button>
+        <div id="collection-detail-media" class="w-full h-56 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center overflow-hidden shadow-inner">
+          <!-- Populated dynamically -->
+        </div>
+        <div class="space-y-2 text-center">
+          <div id="collection-detail-category" class="text-[10px] font-bold uppercase tracking-wider text-amber-400">Koleksi Eksklusif</div>
+          <h3 id="collection-detail-name" class="text-base font-black text-white leading-snug break-words">Nama Item Koleksi</h3>
+          <div class="flex items-center justify-center gap-3 pt-1 text-xs">
+            <span id="collection-detail-prestige" class="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold">⭐ +0 Prestise</span>
+            <span id="collection-detail-status" class="hidden px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-bold">✓ Dimiliki</span>
+          </div>
+          <div class="pt-1">
+            <div class="text-[11px] text-slate-400">Nilai Koleksi</div>
+            <div id="collection-detail-price" class="text-lg font-black text-white font-mono">Rp 0</div>
+          </div>
+        </div>
+        <div id="collection-detail-actions" class="pt-2 border-t border-slate-800 flex gap-2">
+          <!-- Populated dynamically -->
         </div>
       </div>
     </div>

@@ -138,6 +138,18 @@ Object.assign(GameEngine.prototype, {
     };
   },
 
+  getStockTotalShares(symbol) {
+    const stock = STOCKS_CATALOG.find(x => x.symbol === symbol);
+    if (!stock) return 0;
+    return stock.totalShares || (Math.round((stock.basePrice * 100000000) / 10000) + 100000000);
+  },
+
+  getCryptoTotalSupply(symbol) {
+    const coin = CRYPTO_CATALOG.find(x => x.symbol === symbol);
+    if (!coin) return 0;
+    return coin.totalSupply || 100000000;
+  },
+
   renderStockDetail(symbol) {
     const container = document.getElementById('stocks-view-detail');
     if (!container) return;
@@ -152,8 +164,8 @@ Object.assign(GameEngine.prototype, {
     const holdValue = userHold.shares * price;
     const pnl = holdValue - userHold.totalCost;
     const pnlPercent = userHold.totalCost > 0 ? (pnl / userHold.totalCost) * 100 : 0;
-    const totalShares = stock.totalShares || (Math.round((stock.basePrice * 100000000) / 10000) + 100000000);
-    const ownershipPercent = totalShares > 0 ? (userHold.shares / totalShares) * 100 : 0;
+    const totalShares = this.getStockTotalShares(symbol);
+    const ownershipPercent = totalShares > 0 ? Math.min(100, (userHold.shares / totalShares) * 100) : 0;
     const isModeSell = this.stockTradeMode === 'sell';
 
     const chartData = this.generateAssetDetailChartSvg(history, '#3b82f6', 'stock-chart-grad');
@@ -326,8 +338,11 @@ Object.assign(GameEngine.prototype, {
       const userHold = this.state.stocks[symbol] || { shares: 0 };
       shares = Math.floor(userHold.shares * pct);
     } else {
+      const totalShares = this.getStockTotalShares(symbol);
+      const userHold = this.state.stocks[symbol] || { shares: 0 };
+      const remainingShares = Math.max(0, totalShares - userHold.shares);
       const maxCash = this.state.cash * pct;
-      shares = Math.floor(maxCash / price);
+      shares = Math.min(remainingShares, Math.floor(maxCash / price));
     }
 
     const input = document.getElementById('stock-detail-shares-input');
@@ -371,6 +386,8 @@ Object.assign(GameEngine.prototype, {
     const holdValue = userHold.amount * price;
     const pnl = holdValue - userHold.totalCost;
     const pnlPercent = userHold.totalCost > 0 ? (pnl / userHold.totalCost) * 100 : 0;
+    const totalSupply = this.getCryptoTotalSupply(symbol);
+    const supplyPercent = totalSupply > 0 ? Math.min(100, (userHold.amount / totalSupply) * 100) : 0;
     const isModeSell = this.cryptoTradeMode === 'sell';
 
     const chartData = this.generateAssetDetailChartSvg(history, '#3b82f6', 'crypto-chart-grad');
@@ -496,6 +513,18 @@ Object.assign(GameEngine.prototype, {
           <div class="text-[11px] text-slate-400 font-mono mt-0.5">Volatilitas Pasar: ${(coin.volatility * 100).toFixed(1)}%</div>
         </div>
 
+        <!-- Supply Ownership Cap -->
+        <div>
+          <div class="text-xs text-slate-400 font-semibold mb-1.5">Kepemilikan dari Total Suplai</div>
+          <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden mb-1.5">
+            <div class="h-full bg-amber-400 transition-all rounded-full" style="width: ${Math.min(100, Math.max(userHold.amount > 0 ? 1 : 0, supplyPercent))}%;"></div>
+          </div>
+          <div class="flex items-center justify-between text-xs font-mono">
+            <span class="font-bold text-slate-200">${supplyPercent.toFixed(4)} %</span>
+            <span class="text-slate-400">${totalSupply.toLocaleString()} ${coin.symbol}</span>
+          </div>
+        </div>
+
         <div class="grid grid-cols-2 gap-2.5 pt-1">
           <div class="p-3 rounded-2xl bg-slate-900 border border-slate-800/90 shadow-sm">
             <div class="text-sm font-black text-emerald-400 font-mono">${this.formatMoney(Math.max(...history))}</div>
@@ -533,13 +562,24 @@ Object.assign(GameEngine.prototype, {
       const userHold = this.state.crypto[symbol] || { amount: 0 };
       amount = userHold.amount * pct;
     } else {
+      const totalSupply = this.getCryptoTotalSupply(symbol);
+      const userHold = this.state.crypto[symbol] || { amount: 0 };
+      const remainingSupply = Math.max(0, totalSupply - userHold.amount);
       const maxCash = this.state.cash * pct;
-      amount = maxCash / price;
+      amount = Math.min(remainingSupply, maxCash / price);
     }
 
     const input = document.getElementById('crypto-detail-amount-input');
     if (input) {
-      input.value = amount > 0 ? (amount < 1 ? amount.toFixed(4) : amount.toFixed(2)) : '';
+      if (amount <= 0) {
+        input.value = '';
+      } else if (amount < 0.0001) {
+        input.value = amount.toFixed(8);
+      } else if (amount < 1) {
+        input.value = amount.toFixed(6);
+      } else {
+        input.value = amount.toFixed(4);
+      }
       this.onCryptoDetailAmountChange(input.value);
     }
   },
@@ -559,7 +599,13 @@ Object.assign(GameEngine.prototype, {
       const sellRatio = Math.min(1.0, amount / (userHold.amount || 1));
       this.sellCrypto(symbol, sellRatio);
     } else {
-      this.buyCrypto(symbol, amount);
+      const price = this.cryptoPrices[symbol] || 0;
+      if (price <= 0) return;
+      let spendCash = Math.round(amount * price);
+      if (spendCash > this.state.cash && (spendCash - this.state.cash) <= Math.max(1000, price * 0.0001)) {
+        spendCash = Math.floor(this.state.cash);
+      }
+      this.buyCrypto(symbol, spendCash);
     }
 
     // Refresh detail screen
@@ -900,10 +946,111 @@ Object.assign(GameEngine.prototype, {
     this.render();
   },
 
+  openCollectionItemModal(collKey, itemId) {
+    if (typeof COLLECTIONS_CATALOG === 'undefined' || !COLLECTIONS_CATALOG[collKey]) return;
+    const item = COLLECTIONS_CATALOG[collKey].find(x => x.id === itemId);
+    if (!item) return;
+
+    const modal = document.getElementById('collection-detail-modal');
+    if (!modal) return;
+
+    const collLabels = {
+      coins: 'Koleksi Koin Kuno',
+      paintings: 'Galeri Lukisan',
+      unique: 'Barang Unik & Artefak',
+      retro_cars: 'Mobil Klasik Vintage',
+      jewels: 'Perhiasan & Mahkota',
+      stamps: 'Filateli Perangko'
+    };
+
+    const ownedIds = (this.state.collections && this.state.collections[collKey]) || [];
+    const isOwned = ownedIds.includes(item.id);
+    const canAfford = this.state.cash >= item.price;
+    const sellVal = Math.round(item.price * 0.75);
+
+    const mediaEl = document.getElementById('collection-detail-media');
+    if (mediaEl) {
+      if (item.image) {
+        mediaEl.innerHTML = `<img src="${item.image}" alt="${item.name}" class="w-full h-full object-contain bg-slate-950">`;
+      } else {
+        mediaEl.innerHTML = `
+          <div class="w-full h-full bg-gradient-to-br from-amber-500/20 via-slate-900 to-slate-950 flex items-center justify-center relative">
+            <div class="w-36 h-36 rounded-full bg-amber-500/10 border border-amber-400/30 flex items-center justify-center shadow-2xl">
+              <span class="text-7xl select-none">${item.icon || '💎'}</span>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    const catEl = document.getElementById('collection-detail-category');
+    if (catEl) catEl.innerText = collLabels[collKey] || 'Koleksi Eksklusif';
+
+    const nameEl = document.getElementById('collection-detail-name');
+    if (nameEl) nameEl.innerText = item.name;
+
+    const prestigeEl = document.getElementById('collection-detail-prestige');
+    if (prestigeEl) prestigeEl.innerText = `⭐ +${(item.prestige || 0).toLocaleString()} Prestise`;
+
+    const statusEl = document.getElementById('collection-detail-status');
+    if (statusEl) {
+      if (isOwned) statusEl.classList.remove('hidden');
+      else statusEl.classList.add('hidden');
+    }
+
+    const priceEl = document.getElementById('collection-detail-price');
+    if (priceEl) priceEl.innerText = this.formatMoney(item.price);
+
+    const actionsEl = document.getElementById('collection-detail-actions');
+    if (actionsEl) {
+      if (isOwned) {
+        actionsEl.innerHTML = `
+          <button onclick="game.closeCollectionItemModal()" class="btn-press flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold">
+            Tutup
+          </button>
+          <button onclick="game.sellCollectionItem('${collKey}', '${item.id}'); game.openCollectionItemModal('${collKey}', '${item.id}');" class="btn-press flex-1 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold">
+            Lelang (${this.formatCompact(sellVal)})
+          </button>
+        `;
+      } else {
+        actionsEl.innerHTML = `
+          <button onclick="game.closeCollectionItemModal()" class="btn-press py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-bold">
+            Tutup
+          </button>
+          <button onclick="game.buyCollectionItem('${collKey}', '${item.id}'); game.openCollectionItemModal('${collKey}', '${item.id}');" class="btn-press flex-1 py-2.5 rounded-xl font-black text-xs transition ${
+            canAfford
+              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md shadow-amber-400/20'
+              : 'bg-slate-800 text-slate-400 border border-slate-700'
+          }">
+            Beli Koleksi (${this.formatCompact(item.price)})
+          </button>
+        `;
+      }
+    }
+
+    modal.classList.remove('hidden');
+  },
+
+  closeCollectionItemModal() {
+    const modal = document.getElementById('collection-detail-modal');
+    if (modal) modal.classList.add('hidden');
+  },
+
   buyStock(symbol, shares) {
     const price = this.stockPrices[symbol];
     if (!price || shares <= 0) return;
-    const totalCost = price * shares;
+
+    const totalShares = this.getStockTotalShares(symbol);
+    const currentShares = (this.state.stocks[symbol] && this.state.stocks[symbol].shares) || 0;
+    const remainingShares = Math.max(0, totalShares - currentShares);
+    if (remainingShares <= 0) {
+      window.sound.playError();
+      this.showToast(`Anda sudah memiliki 100% saham ${symbol}! Tidak bisa membeli lebih dari total saham perusahaan.`, 'warning');
+      return;
+    }
+
+    const cappedShares = Math.min(shares, remainingShares);
+    const totalCost = price * cappedShares;
     if (this.state.cash < totalCost) {
       window.sound.playError();
       this.showToast('Uang tunai tidak cukup untuk membeli saham ini!', 'error');
@@ -914,11 +1061,15 @@ Object.assign(GameEngine.prototype, {
     if (!this.state.stocks[symbol]) {
       this.state.stocks[symbol] = { shares: 0, totalCost: 0 };
     }
-    this.state.stocks[symbol].shares += shares;
+    this.state.stocks[symbol].shares += cappedShares;
     this.state.stocks[symbol].totalCost += totalCost;
 
     window.sound.playCash();
-    this.showToast(`Membeli ${shares.toLocaleString()} lembar ${symbol} seharga ${this.formatCompact(totalCost)}`, 'success');
+    if (cappedShares < shares) {
+      this.showToast(`Pembelian dibatasi ${cappedShares.toLocaleString()} lembar agar kepemilikan ${symbol} tepat 100%!`, 'info');
+    } else {
+      this.showToast(`Membeli ${cappedShares.toLocaleString()} lembar ${symbol} seharga ${this.formatCompact(totalCost)}`, 'success');
+    }
     this.saveGame();
     this.render();
   },
@@ -957,22 +1108,45 @@ Object.assign(GameEngine.prototype, {
   buyCrypto(symbol, spendCash) {
     const price = this.cryptoPrices[symbol];
     if (!price || spendCash <= 0) return;
-    if (this.state.cash < spendCash) {
+
+    const totalSupply = this.getCryptoTotalSupply(symbol);
+    const currentAmount = (this.state.crypto[symbol] && this.state.crypto[symbol].amount) || 0;
+    const remainingSupply = Math.max(0, totalSupply - currentAmount);
+    if (remainingSupply <= 0.0000001) {
+      window.sound.playError();
+      this.showToast(`Anda sudah menguasai 100% total suplai ${symbol}! Tidak dapat membeli lagi.`, 'warning');
+      return;
+    }
+
+    let finalSpend = Math.round(spendCash);
+    let amount = finalSpend / price;
+    let wasCapped = false;
+    if (amount > remainingSupply) {
+      amount = remainingSupply;
+      finalSpend = Math.max(1, Math.round(amount * price));
+      wasCapped = true;
+    }
+
+    if (this.state.cash < finalSpend) {
       window.sound.playError();
       this.showToast('Uang tunai tidak mencukupi!', 'error');
       return;
     }
 
-    const amount = spendCash / price;
-    this.state.cash -= spendCash;
+    this.state.cash -= finalSpend;
     if (!this.state.crypto[symbol]) {
       this.state.crypto[symbol] = { amount: 0, totalCost: 0 };
     }
     this.state.crypto[symbol].amount += amount;
-    this.state.crypto[symbol].totalCost += spendCash;
+    this.state.crypto[symbol].totalCost += finalSpend;
 
+    const displayAmt = amount < 0.0001 ? amount.toFixed(6) : amount.toFixed(4);
     window.sound.playCash();
-    this.showToast(`Membeli ${amount.toFixed(4)} ${symbol} seharga ${this.formatCompact(spendCash)}`, 'success');
+    if (wasCapped) {
+      this.showToast(`Pembelian dibatasi ${displayAmt} ${symbol} agar kepemilikan tepat 100% total suplai!`, 'info');
+    } else {
+      this.showToast(`Membeli ${displayAmt} ${symbol} seharga ${this.formatCompact(finalSpend)}`, 'success');
+    }
     this.saveGame();
     this.render();
   },
@@ -980,7 +1154,7 @@ Object.assign(GameEngine.prototype, {
   sellCrypto(symbol, fraction) {
     const price = this.cryptoPrices[symbol];
     const userCrypto = this.state.crypto[symbol];
-    if (!price || !userCrypto || userCrypto.amount <= 0.00001) {
+    if (!price || !userCrypto || userCrypto.amount <= 0.0000001) {
       window.sound.playError();
       this.showToast('Saldo koin kripto Anda kosong!', 'error');
       return;
@@ -992,7 +1166,7 @@ Object.assign(GameEngine.prototype, {
     const costBasis = isFullSell ? userCrypto.totalCost : Math.round(userCrypto.totalCost * fraction);
     const profit = Math.round(totalRevenue - costBasis);
 
-    if (isFullSell || (userCrypto.amount - amountToSell) <= 0.00001) {
+    if (isFullSell || (userCrypto.amount - amountToSell) <= 0.0000001) {
       userCrypto.amount = 0;
       userCrypto.totalCost = 0;
     } else {
@@ -1191,7 +1365,10 @@ Object.assign(GameEngine.prototype, {
   setStockBuyInput(shares) {
     const price = (this.stockPrices && this.stockPrices[this.stockDetailSymbol]) || 1;
     if (shares === 'max') {
-      shares = Math.floor(this.state.cash / price);
+      const totalShares = this.getStockTotalShares(this.stockDetailSymbol);
+      const currentShares = (this.state.stocks[this.stockDetailSymbol] && this.state.stocks[this.stockDetailSymbol].shares) || 0;
+      const remainingShares = Math.max(0, totalShares - currentShares);
+      shares = Math.min(remainingShares, Math.floor(this.state.cash / price));
     }
     const input = document.getElementById('stock-buy-input');
     if (input) input.value = shares > 0 ? shares : '';
@@ -1243,7 +1420,10 @@ Object.assign(GameEngine.prototype, {
   buyStockQuick(shares) {
     if (shares === 'max') {
       const price = this.stockPrices[this.stockDetailSymbol];
-      shares = Math.floor(this.state.cash / price);
+      const totalShares = this.getStockTotalShares(this.stockDetailSymbol);
+      const currentShares = (this.state.stocks[this.stockDetailSymbol] && this.state.stocks[this.stockDetailSymbol].shares) || 0;
+      const remainingShares = Math.max(0, totalShares - currentShares);
+      shares = Math.min(remainingShares, Math.floor(this.state.cash / price));
     }
     this.buyStock(this.stockDetailSymbol, parseInt(shares));
     this.openStockModal(this.stockDetailSymbol);
@@ -1308,10 +1488,13 @@ Object.assign(GameEngine.prototype, {
 
   setCryptoBuyPercent(percent) {
     const price = (this.cryptoPrices && this.cryptoPrices[this.cryptoDetailSymbol]) || 1;
+    const totalSupply = this.getCryptoTotalSupply(this.cryptoDetailSymbol);
+    const currentAmount = (this.state.crypto[this.cryptoDetailSymbol] && this.state.crypto[this.cryptoDetailSymbol].amount) || 0;
+    const remainingSupply = Math.max(0, totalSupply - currentAmount);
     const spend = this.state.cash * (percent / 100);
-    const amount = spend / price;
+    const amount = Math.min(remainingSupply, spend / price);
     const input = document.getElementById('crypto-buy-input');
-    if (input) input.value = amount > 0 ? (amount < 0.0001 ? Number(amount.toFixed(8)).toString() : Number(amount.toFixed(4)).toString()) : '';
+    if (input) input.value = amount > 0 ? (amount < 0.0001 ? Number(amount.toFixed(8)).toString() : Number(amount.toFixed(6)).toString()) : '';
     this.onCryptoBuyInputChange(input ? input.value : 0);
   },
 

@@ -753,6 +753,7 @@ const LOGISTICS_TENANTS_CATALOG = [
 ];
 
 // Peran Karyawan Software House (4 Divisi Utama)
+// Disesuaikan dengan riset gaji IT Indonesia (Jakarta) dengan batas bawah UMR Rp 5.000.000
 const TECH_ROLES = [
   {
     id: 'dev',
@@ -760,7 +761,7 @@ const TECH_ROLES = [
     title: 'Programmer / Developer',
     icon: '👨‍💻',
     hireCost: 25000000, // Rp 25 Juta
-    salary: 4500000, // Rp 4,5 Juta / jam
+    salary: 10000000, // Rp 10 Juta / jam (riset Junior–Mid: Rp 6–20 Jt)
     desc: 'Menulis kode arsitektur backend, frontend, API, dan logika inti aplikasi.'
   },
   {
@@ -769,7 +770,7 @@ const TECH_ROLES = [
     title: 'Ketua Tim / Tech Lead',
     icon: '👔',
     hireCost: 55000000, // Rp 55 Juta
-    salary: 9500000, // Rp 9,5 Juta / jam
+    salary: 25000000, // Rp 25 Juta / jam (riset Tech Lead: Rp 35–55 Jt skala besar)
     desc: 'Mengkoordinasi sprint agile, code review, arsitektur teknis, dan manajemen proyek.'
   },
   {
@@ -778,7 +779,7 @@ const TECH_ROLES = [
     title: 'Desainer UI/UX & Grafis',
     icon: '🎨',
     hireCost: 30000000, // Rp 30 Juta
-    salary: 5200000, // Rp 5,2 Juta / jam
+    salary: 8000000, // Rp 8 Juta / jam (riset Junior–Mid: Rp 6–22 Jt)
     desc: 'Mendesain tata letak antarmuka, aset visual, wireframe, prototipe, dan pengalaman pengguna.'
   },
   {
@@ -787,7 +788,7 @@ const TECH_ROLES = [
     title: 'Penguji Kualitas / QA Tester',
     icon: '🔍',
     hireCost: 20000000, // Rp 20 Juta
-    salary: 3800000, // Rp 3,8 Juta / jam
+    salary: 5000000, // Rp 5 Juta / jam (batas UMR Jakarta, riset Junior QA: Rp 5–10 Jt)
     desc: 'Melakukan pengujian otomatis, bug hunting, stress test, dan jaminan stabilitas sistem.'
   }
 ];
@@ -1802,6 +1803,59 @@ const AIRLINE_AIRPORTS_CATALOG = [
 ];
 
 // ==========================================
+// PENERBANGAN INTERNASIONAL (1 HUB UTAMA -> SEMUA NEGARA DI 7 BENUA)
+// ==========================================
+
+const AIRLINE_INTERNATIONAL_CONFIG = {
+  hubAirportId: 'ap_cgk',
+  licenseCost: 1500000000000, // Rp 1,5 Triliun
+  desc: 'Lisensi Maskapai Global yang menghubungkan 1 Hub Utama (CGK - Jakarta, Indonesia) ke seluruh 27 negara tujuan di 7 benua.'
+};
+
+const AIRLINE_INTERNATIONAL_ROUTES = [
+  // Asia (4 Negara)
+  { id: 'intl_sg', airportId: 'ap_sin', code: 'SIN', city: 'Singapura', country: 'Singapura', continentId: 'asia', flag: '🇸🇬', name: 'Changi International', distanceKm: 880, hourlyRevenue: 18000000000, requiredPlanes: [{ category: 'narrow_body', count: 1 }] },
+  { id: 'intl_my', airportId: 'ap_kul', code: 'KUL', city: 'Kuala Lumpur', country: 'Malaysia', continentId: 'asia', flag: '🇲🇾', name: 'Kuala Lumpur Intl', distanceKm: 1180, hourlyRevenue: 20000000000, requiredPlanes: [{ category: 'narrow_body', count: 1 }] },
+  { id: 'intl_th', airportId: 'ap_bkk', code: 'BKK', city: 'Bangkok', country: 'Thailand', continentId: 'asia', flag: '🇹🇭', name: 'Suvarnabhumi Airport', distanceKm: 2320, hourlyRevenue: 28000000000, requiredPlanes: [{ category: 'narrow_body', count: 1 }] },
+  { id: 'intl_jp', airportId: 'ap_hnd', code: 'HND', city: 'Tokyo', country: 'Jepang', continentId: 'asia', flag: '🇯🇵', name: 'Tokyo Haneda Intl', distanceKm: 5780, hourlyRevenue: 48000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+
+  // Australia & Oceania (2 Negara)
+  { id: 'intl_au', airportId: 'ap_syd', code: 'SYD', city: 'Sydney', country: 'Australia', continentId: 'oceania', flag: '🇦🇺', name: 'Sydney Kingsford Smith', distanceKm: 5500, hourlyRevenue: 45000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_nz', airportId: 'ap_akl', code: 'AKL', city: 'Auckland', country: 'Selandia Baru', continentId: 'oceania', flag: '🇳🇿', name: 'Auckland International', distanceKm: 7650, hourlyRevenue: 55000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+
+  // Africa (4 Negara)
+  { id: 'intl_za', airportId: 'ap_jnb', code: 'JNB', city: 'Johannesburg', country: 'Afrika Selatan', continentId: 'africa', flag: '🇿🇦', name: 'O.R. Tambo Intl', distanceKm: 8560, hourlyRevenue: 62000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_et', airportId: 'ap_add', code: 'ADD', city: 'Addis Ababa', country: 'Ethiopia', continentId: 'africa', flag: '🇪🇹', name: 'Bole International', distanceKm: 7740, hourlyRevenue: 54000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_eg', airportId: 'ap_cai', code: 'CAI', city: 'Kairo', country: 'Mesir', continentId: 'africa', flag: '🇪🇬', name: 'Cairo International', distanceKm: 8970, hourlyRevenue: 64000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_ma', airportId: 'ap_cmn', code: 'CMN', city: 'Casablanca', country: 'Maroko', continentId: 'africa', flag: '🇲🇦', name: 'Mohammed V Intl', distanceKm: 12650, hourlyRevenue: 82000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] },
+
+  // Middle East (3 Negara)
+  { id: 'intl_ae', airportId: 'ap_dxb', code: 'DXB', city: 'Dubai', country: 'Uni Emirat Arab', continentId: 'middle_east', flag: '🇦🇪', name: 'Dubai International', distanceKm: 6550, hourlyRevenue: 68000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] },
+  { id: 'intl_qa', airportId: 'ap_doh', code: 'DOH', city: 'Doha', country: 'Qatar', continentId: 'middle_east', flag: '🇶🇦', name: 'Hamad International', distanceKm: 6900, hourlyRevenue: 65000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_sa', airportId: 'ap_ruh', code: 'RUH', city: 'Riyadh', country: 'Arab Saudi', continentId: 'middle_east', flag: '🇸🇦', name: 'King Khalid Intl', distanceKm: 7350, hourlyRevenue: 66000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+
+  // South America (4 Negara)
+  { id: 'intl_br', airportId: 'ap_gru', code: 'GRU', city: 'São Paulo', country: 'Brasil', continentId: 'south_america', flag: '🇧🇷', name: 'Guarulhos International', distanceKm: 15600, hourlyRevenue: 110000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] },
+  { id: 'intl_ar', airportId: 'ap_eze', code: 'EZE', city: 'Buenos Aires', country: 'Argentina', continentId: 'south_america', flag: '🇦🇷', name: 'Ezeiza International', distanceKm: 15850, hourlyRevenue: 108000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] },
+  { id: 'intl_cl', airportId: 'ap_scl', code: 'SCL', city: 'Santiago', country: 'Chili', continentId: 'south_america', flag: '🇨🇱', name: 'Arturo Merino Benítez', distanceKm: 16200, hourlyRevenue: 112000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] },
+  { id: 'intl_co', airportId: 'ap_bog', code: 'BOG', city: 'Bogotá', country: 'Kolombia', continentId: 'south_america', flag: '🇨🇴', name: 'El Dorado Intl', distanceKm: 17900, hourlyRevenue: 120000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] },
+
+  // Eropa (8 Negara)
+  { id: 'intl_gb', airportId: 'ap_lhr', code: 'LHR', city: 'London', country: 'Inggris', continentId: 'europe', flag: '🇬🇧', name: 'London Heathrow', distanceKm: 11700, hourlyRevenue: 98000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] },
+  { id: 'intl_fr', airportId: 'ap_cdg', code: 'CDG', city: 'Paris', country: 'Prancis', continentId: 'europe', flag: '🇫🇷', name: 'Charles de Gaulle', distanceKm: 11560, hourlyRevenue: 95000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] },
+  { id: 'intl_nl', airportId: 'ap_ams', code: 'AMS', city: 'Amsterdam', country: 'Belanda', continentId: 'europe', flag: '🇳🇱', name: 'Amsterdam Schiphol', distanceKm: 11360, hourlyRevenue: 92000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_de', airportId: 'ap_fra', code: 'FRA', city: 'Frankfurt', country: 'Jerman', continentId: 'europe', flag: '🇩🇪', name: 'Frankfurt Airport', distanceKm: 11080, hourlyRevenue: 90000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_ch', airportId: 'ap_zrh', code: 'ZRH', city: 'Zurich', country: 'Swiss', continentId: 'europe', flag: '🇨🇭', name: 'Zurich Airport', distanceKm: 11120, hourlyRevenue: 88000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_es', airportId: 'ap_mad', code: 'MAD', city: 'Madrid', country: 'Spanyol', continentId: 'europe', flag: '🇪🇸', name: 'Adolfo Suárez Barajas', distanceKm: 12180, hourlyRevenue: 89000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_it', airportId: 'ap_fco', code: 'FCO', city: 'Roma', country: 'Italia', continentId: 'europe', flag: '🇮🇹', name: 'Leonardo da Vinci Fiumicino', distanceKm: 10940, hourlyRevenue: 86000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+  { id: 'intl_tr', airportId: 'ap_ist', code: 'IST', city: 'Istanbul', country: 'Turki', continentId: 'europe', flag: '🇹🇷', name: 'Istanbul Airport', distanceKm: 9420, hourlyRevenue: 78000000000, requiredPlanes: [{ category: 'wide_body', count: 1 }] },
+
+  // North America (2 Negara)
+  { id: 'intl_us', airportId: 'ap_jfk', code: 'JFK', city: 'New York', country: 'Amerika Serikat', continentId: 'north_america', flag: '🇺🇸', name: 'John F. Kennedy Intl', distanceKm: 16180, hourlyRevenue: 135000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }, { category: 'wide_body', count: 1 }] },
+  { id: 'intl_ca', airportId: 'ap_yyz', code: 'YYZ', city: 'Toronto', country: 'Kanada', continentId: 'north_america', flag: '🇨🇦', name: 'Toronto Pearson Intl', distanceKm: 15950, hourlyRevenue: 125000000000, requiredPlanes: [{ category: 'double_deck', count: 1 }] }
+];
+
+// ==========================================
 // SEKTOR MINYAK & GAS BUMI (FASILITAS & KONTRAK)
 // ==========================================
 
@@ -2256,6 +2310,7 @@ const CRYPTO_CATALOG = [
     symbol: 'BTC',
     name: 'Bitcoin',
     basePrice: 1480000000,
+    totalSupply: 21000000,
     volatility: 0.075,
     icon: '₿',
     color: '#f59e0b',
@@ -2265,28 +2320,31 @@ const CRYPTO_CATALOG = [
     symbol: 'ETH',
     name: 'Ethereum',
     basePrice: 52000000,
+    totalSupply: 120000000,
     volatility: 0.09,
     icon: 'Ξ',
     color: '#6366f1',
-    logo: 'images/crypto_bitcoin.svg'
+    logo: 'images/crypto_ethereum.svg'
   },
   {
     symbol: 'SOL',
     name: 'Solana',
     basePrice: 3100000,
+    totalSupply: 580000000,
     volatility: 0.12,
     icon: '◎',
     color: '#a855f7',
-    logo: 'images/crypto_bitcoin.svg'
+    logo: 'images/crypto_solana.svg'
   },
   {
     symbol: 'DOGE',
     name: 'Dogecoin',
     basePrice: 3450,
+    totalSupply: 145000000000,
     volatility: 0.18,
-    icon: '🐕',
+    icon: 'Ð',
     color: '#eab308',
-    logo: 'images/crypto_bitcoin.svg'
+    logo: 'images/crypto_dogecoin.svg'
   }
 ];
 

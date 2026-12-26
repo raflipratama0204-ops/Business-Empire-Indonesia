@@ -221,6 +221,8 @@ Object.assign(GameEngine.prototype, {
       unlockedContinents: sector.isAirline ? [] : undefined,
       rentedAirports: sector.isAirline ? {} : undefined,
       airportSignings: sector.isAirline ? {} : undefined,
+      internationalLicense: sector.isAirline ? false : undefined,
+      internationalRoutes: sector.isAirline ? {} : undefined,
       selectedContinentId: sector.isAirline ? 'asia' : undefined,
       autoMaintenance: sector.isAirline ? true : false,
       facilities: sector.isOil ? [
@@ -996,16 +998,31 @@ Object.assign(GameEngine.prototype, {
   addHedgeFundCapital(instanceId, amount) {
     const biz = this.state.businesses.find(b => b.instanceId === instanceId);
     if (!biz || biz.sectorId !== 'hedge_fund') return;
-    if (this.state.cash < amount) {
+
+    const reqAum = this.getHedgeFundRequiredAum(biz.level || 1);
+    const totalAum = (biz.ownCapital || 0) + (biz.investorAum || 0);
+    const room = Math.max(0, reqAum - totalAum);
+    if (room <= 0) {
       window.sound.playError();
-      this.showToast(`Uang tunai tidak cukup untuk setor modal (${this.formatCompact(amount)})!`, 'error');
+      this.showToast(`Total AUM Hedge Fund sudah mentok di batas level ini (${this.formatCompact(reqAum)})! Upgrade level Hedge Fund terlebih dahulu.`, 'warning');
       return;
     }
 
-    this.state.cash -= amount;
-    biz.ownCapital = (biz.ownCapital || 0) + amount;
+    const deposit = Math.min(amount, room);
+    if (this.state.cash < deposit) {
+      window.sound.playError();
+      this.showToast(`Uang tunai tidak cukup untuk setor modal (${this.formatCompact(deposit)})!`, 'error');
+      return;
+    }
+
+    this.state.cash -= deposit;
+    biz.ownCapital = (biz.ownCapital || 0) + deposit;
     window.sound.playCash();
-    this.showToast(`Berhasil menyetor modal sendiri +${this.formatCompact(amount)} ke Hedge Fund!`, 'success');
+    if (deposit < amount) {
+      this.showToast(`Setor modal disesuaikan +${this.formatCompact(deposit)} karena AUM sudah menyentuh batas level (${this.formatCompact(reqAum)}).`, 'info');
+    } else {
+      this.showToast(`Berhasil menyetor modal sendiri +${this.formatCompact(deposit)} ke Hedge Fund!`, 'success');
+    }
     this.saveGame();
     this.render();
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
@@ -1414,7 +1431,7 @@ Object.assign(GameEngine.prototype, {
         })
         .join(', ');
       window.sound.playError();
-      this.showToast(`⚠️ Armada laik terbang yang menganggur belum memenuhi syarat! Kurang: ${missingText}. Beli pesawat di Tab Armada terlebih dahulu!`, 'error');
+      this.showToast(`⚠️ Armada laik terbang yang menganggur belum memenuhi syarat! Kurang: ${missingText}. Beli pesawat di Tab Beli Pesawat terlebih dahulu!`, 'error');
       return;
     }
 
@@ -1446,6 +1463,107 @@ Object.assign(GameEngine.prototype, {
 
     window.sound.playClick();
     this.showToast('🛬 Penerbangan dihentikan sementara dan pesawat ditarik kembali ke armada menganggur.', 'info');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  buyAirlineInternationalLicense(instanceId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz) return;
+    if (typeof AIRLINE_INTERNATIONAL_CONFIG === 'undefined') return;
+
+    if (biz.internationalLicense) {
+      this.showToast('Lisensi Penerbangan Internasional sudah aktif!', 'info');
+      return;
+    }
+
+    const stats = this.getAirlineOperatingStats(biz);
+    if (!stats.allContinentsUnlocked || !stats.allAirportsRented) {
+      window.sound.playError();
+      this.showToast(
+        `🔒 Syarat belum lengkap! Buka semua kawasan (${stats.unlockedContinentsCount}/${stats.totalContinentsCount}) & sewa semua bandara (${stats.rentedAirportsCount}/${stats.totalRentableAirportsCount}) terlebih dahulu.`,
+        'error'
+      );
+      return;
+    }
+
+    const cost = AIRLINE_INTERNATIONAL_CONFIG.licenseCost || 1500000000000;
+    if (this.state.cash < cost) {
+      window.sound.playError();
+      this.showToast(`Kas tunai belum cukup membeli Lisensi Internasional! Butuh ${this.formatMoney(cost)}.`, 'error');
+      return;
+    }
+
+    this.state.cash -= cost;
+    biz.internationalLicense = true;
+    if (!biz.internationalRoutes || typeof biz.internationalRoutes !== 'object') {
+      biz.internationalRoutes = {};
+    }
+
+    window.sound.playUpgrade();
+    this.showToast('🌍 Selamat! Lisensi Penerbangan Internasional resmi dibuka! Hub Utama CGK siap melayani semua negara di 7 benua.', 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  launchAirlineInternationalFlight(instanceId, routeId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz) return;
+    if (!biz.internationalLicense) {
+      window.sound.playError();
+      this.showToast('🔒 Beli Lisensi Penerbangan Internasional terlebih dahulu!', 'error');
+      return;
+    }
+    if (typeof AIRLINE_INTERNATIONAL_ROUTES === 'undefined' || typeof AIRCRAFT_CATEGORIES === 'undefined') return;
+
+    const route = AIRLINE_INTERNATIONAL_ROUTES.find(r => r.id === routeId);
+    if (!route) return;
+
+    if (!biz.internationalRoutes || typeof biz.internationalRoutes !== 'object') {
+      biz.internationalRoutes = {};
+    }
+    if (biz.internationalRoutes[routeId] && biz.internationalRoutes[routeId].launched) {
+      this.showToast(`Penerbangan internasional CGK ⇄ ${route.code} sudah aktif!`, 'info');
+      return;
+    }
+
+    const readiness = this.checkAirportLaunchReadiness(biz, route);
+    if (!readiness.allMet) {
+      const missingText = readiness.details
+        .filter(d => !d.met)
+        .map(d => {
+          const cat = AIRCRAFT_CATEGORIES[d.category] || { shortName: d.category };
+          return `${d.needed - d.available}× ${cat.shortName}`;
+        })
+        .join(', ');
+      window.sound.playError();
+      this.showToast(`⚠️ Armada menganggur belum mencukupi! Kurang: ${missingText}. Beli pesawat di Tab Beli Pesawat.`, 'error');
+      return;
+    }
+
+    biz.internationalRoutes[routeId] = {
+      launched: true,
+      assignedPlaneIds: readiness.pickedPlaneIds,
+      launchedAt: Date.now()
+    };
+
+    window.sound.playUpgrade();
+    this.showToast(`🌍 Penerbangan Internasional CGK ⇄ ${route.code} (${route.country}) resmi mengudara (+${this.formatCompact(route.hourlyRevenue)}/jam)!`, 'success');
+    this.saveGame();
+    this.render();
+    if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);
+  },
+
+  recallAirlineInternationalFlight(instanceId, routeId) {
+    const biz = this.state.businesses.find(b => b.instanceId === instanceId);
+    if (!biz || !biz.internationalRoutes || !biz.internationalRoutes[routeId]) return;
+    biz.internationalRoutes[routeId].launched = false;
+    biz.internationalRoutes[routeId].assignedPlaneIds = [];
+
+    window.sound.playClick();
+    this.showToast('🛬 Penerbangan internasional dihentikan sementara dan pesawat dikembalikan ke armada menganggur.', 'info');
     this.saveGame();
     this.render();
     if (this.businessView === 'detail') this.renderBusinessDetail(instanceId);

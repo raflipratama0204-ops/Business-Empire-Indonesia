@@ -405,7 +405,8 @@ Object.assign(GameEngine.prototype, {
         const salaries = this.getTechHourlySalaries(biz);
         statusInfo = `${totalEmpl}/${biz.workstations || 15} Karyawan • Gaji: -${this.formatCompact(salaries)}/j`;
       } else if (isAirline && airlineStats) {
-        statusInfo = `${airlineStats.operatingPlanesCount}/${airlineStats.totalPlanes} Pesawat • ${airlineStats.unlockedContinentsCount}/7 Benua • ${airlineStats.launchedAirportsCount}/${airlineStats.rentedAirportsCount} Rute`;
+        const intlTag = airlineStats.internationalLicense ? ` • 🌍 Intl ${airlineStats.intlOperatingCount}` : '';
+        statusInfo = `${airlineStats.operatingPlanesCount}/${airlineStats.totalPlanes} Pesawat • ${airlineStats.unlockedContinentsCount}/${airlineStats.totalContinentsCount || 7} Benua • ${airlineStats.launchedAirportsCount}/${airlineStats.rentedAirportsCount} Rute${intlTag}`;
       } else if (isOil) {
         const oilStats = this.getOilProductionStats(biz);
         const signedContracts = (biz.contracts || []).length;
@@ -416,9 +417,11 @@ Object.assign(GameEngine.prototype, {
         statusInfo = `Produksi: ${this.formatCompact(miningStats.totalNickelTonPerHour)} Ton • ${this.formatCompact(miningStats.totalGoldKgPerHour)} Kg • ${signedContracts} Kontrak`;
       } else if (sector.isBank) {
         const custDep = this.getBankCustomerDeposits(biz);
+        const reqDep = this.getBankRequiredCustomerDeposits(biz.level);
         const growthRate = this.getBankDepositGrowthRate(biz);
         const secTag = biz.securities?.active ? ` • 📊 Sekuritas Lvl ${biz.securities.level || 1}` : '';
-        statusInfo = `Brankas: ${this.formatCompact(biz.vault || 0)} • DPK: ${this.formatCompact(custDep)} (+${this.formatCompact(growthRate)}/j)${secTag}`;
+        const dpkRateTag = custDep >= reqDep ? ' (Mentok)' : ` (+${this.formatCompact(growthRate)}/j)`;
+        statusInfo = `Brankas: ${this.formatCompact(biz.vault || 0)} • DPK: ${this.formatCompact(custDep)}${dpkRateTag}${secTag}`;
       } else if (sector.isHedgeFund || biz.sectorId === 'hedge_fund') {
         const hf = this.calculateHedgeFundProfit(biz);
         statusInfo = `${hf.strategy.icon} AUM: ${this.formatCompact(hf.totalAum)} • Level ${biz.level}`;
@@ -831,7 +834,7 @@ Object.assign(GameEngine.prototype, {
 
               <div class="text-right shrink-0">
                 <span class="text-xs font-mono font-bold text-slate-300">
-                  ${v.km.toLocaleString()} / ${cat.maxKm.toLocaleString()} KM
+                  ${Math.floor(v.km).toLocaleString()} / ${cat.maxKm.toLocaleString()} KM
                 </span>
                 <div class="text-[10px] text-slate-400">Sisa Umur: ${Math.max(0, 100 - kmPercent)}%</div>
               </div>
@@ -1035,7 +1038,7 @@ Object.assign(GameEngine.prototype, {
                 </div>
               </div>
               <div class="text-right shrink-0">
-                <span class="text-xs font-mono font-bold text-slate-300">${t.km.toLocaleString()} / ${cat.maxKm.toLocaleString()} KM</span>
+                <span class="text-xs font-mono font-bold text-slate-300">${Math.floor(t.km).toLocaleString()} / ${cat.maxKm.toLocaleString()} KM</span>
                 <div class="text-[10px] text-slate-400">Sisa Umur: ${Math.max(0, 100 - kmPercent)}%</div>
               </div>
             </div>
@@ -1670,7 +1673,7 @@ Object.assign(GameEngine.prototype, {
             ` : ''}
             <div class="flex items-center justify-between text-[11px] pt-1.5 border-t border-slate-800/80">
               <span class="text-slate-400">Arus Masuk Nasabah Otomatis:</span>
-              <span class="font-bold text-blue-400">+${this.formatCompact(growthRate)}/jam${secStatus.isActive ? ' (Sinergi +25%)' : ''}</span>
+              <span class="font-bold ${isReqMet ? 'text-amber-400' : 'text-blue-400'}">${isReqMet ? 'Mentok (Upgrade Level)' : `+${this.formatCompact(growthRate)}/jam${secStatus.isActive ? ' (Sinergi +25%)' : ''}`}</span>
             </div>
           </div>
 
@@ -2044,7 +2047,7 @@ Object.assign(GameEngine.prototype, {
             </div>
             <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
               <span class="text-slate-400">Arus Masuk Investor Otomatis:</span>
-              <span class="font-bold text-blue-400">+${this.formatCompact(aumGrowthRate)}/jam</span>
+              <span class="font-bold ${isAumMet ? 'text-amber-400' : 'text-blue-400'}">${isAumMet ? 'Mentok (Upgrade Level)' : `+${this.formatCompact(aumGrowthRate)}/jam`}</span>
             </div>
             <div class="grid grid-cols-3 gap-1.5 pt-1">
               <button onclick="game.addHedgeFundCapital('${biz.instanceId}', 5000000000)" class="btn-press py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px]">
@@ -2627,9 +2630,9 @@ Object.assign(GameEngine.prototype, {
       `;
     }
 
-    // DETAIL: MASKAPAI PENERBANGAN KOMERSIAL (AIRLINE PER BENUA)
+    // DETAIL: MASKAPAI PENERBANGAN KOMERSIAL (AIRLINE PER BENUA & INTERNASIONAL)
     else if (sector.isAirline || biz.sectorId === 'airline') {
-      if (!['routes', 'fleet', 'maintenance'].includes(this.detailSubTab)) {
+      if (!['routes', 'international', 'fleet', 'buy_plane', 'maintenance'].includes(this.detailSubTab)) {
         this.detailSubTab = 'routes';
       }
 
@@ -3005,7 +3008,179 @@ Object.assign(GameEngine.prototype, {
         `;
       }
 
-      // SUB-TAB 2: ARMADA PESAWAT & SHOWROOM
+      // SUB-TAB 2: PENERBANGAN INTERNASIONAL (1 HUB UTAMA -> SEMUA NEGARA DI 7 BENUA)
+      else if (this.detailSubTab === 'international') {
+        const intlCfg = typeof AIRLINE_INTERNATIONAL_CONFIG !== 'undefined'
+          ? AIRLINE_INTERNATIONAL_CONFIG
+          : { hubAirportId: 'ap_cgk', licenseCost: 1500000000000, desc: '' };
+        const intlRoutes = typeof AIRLINE_INTERNATIONAL_ROUTES !== 'undefined' ? AIRLINE_INTERNATIONAL_ROUTES : [];
+        const hubAirport = airportsCatalog.find(a => a.id === intlCfg.hubAirportId);
+        const contPct = stats.totalContinentsCount > 0 ? Math.min(100, Math.round((stats.unlockedContinentsCount / stats.totalContinentsCount) * 100)) : 0;
+        const apPct = stats.totalRentableAirportsCount > 0 ? Math.min(100, Math.round((stats.rentedAirportsCount / stats.totalRentableAirportsCount) * 100)) : 0;
+
+        if (!biz.internationalLicense) {
+          const canBuy = stats.canBuyInternationalLicense && this.state.cash >= intlCfg.licenseCost;
+          airlineTabContent = `
+            <div class="glass-panel p-4 rounded-2xl border border-indigo-500/40 bg-gradient-to-b from-indigo-500/10 to-transparent space-y-3">
+              <div class="flex items-start gap-3">
+                <span class="text-3xl shrink-0">🌍</span>
+                <div>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <h4 class="font-black text-white text-sm">Penerbangan Internasional</h4>
+                    <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-black">🔒 Butuh Lisensi Global</span>
+                  </div>
+                  <p class="text-[11px] text-slate-300 mt-1 leading-relaxed">${intlCfg.desc}</p>
+                </div>
+              </div>
+
+              <!-- 1 Hub Utama -->
+              <div class="p-3 rounded-xl bg-slate-950 border border-blue-500/30 flex items-center justify-between text-xs">
+                <div>
+                  <div class="text-[10px] text-blue-300 font-black uppercase">🛫 1 Hub Utama Internasional</div>
+                  <div class="font-bold text-white mt-0.5">${hubAirport ? `${hubAirport.flag} ${hubAirport.name} (${hubAirport.code})` : 'CGK - Jakarta'}</div>
+                  <div class="text-[10px] text-slate-400">Tujuan: ${intlRoutes.length} Negara di 7 Benua</div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[10px] font-bold shrink-0">Hub Utama</span>
+              </div>
+
+              <!-- Syarat Wajib Lisensi Internasional -->
+              <div class="space-y-2.5 p-3 rounded-xl bg-slate-950/90 border border-slate-800 text-xs">
+                <div class="text-[10px] uppercase font-extrabold tracking-wider text-slate-400">Syarat Membeli Lisensi Internasional</div>
+
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="${stats.allContinentsUnlocked ? 'text-emerald-400 font-bold' : 'text-slate-300'}">${stats.allContinentsUnlocked ? '✅' : '⬜'} Buka Semua Kawasan (Benua)</span>
+                    <span class="font-mono font-bold ${stats.allContinentsUnlocked ? 'text-emerald-400' : 'text-amber-400'}">${stats.unlockedContinentsCount} / ${stats.totalContinentsCount}</span>
+                  </div>
+                  <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div class="h-full ${stats.allContinentsUnlocked ? 'bg-emerald-400' : 'bg-amber-400'} transition-all" style="width: ${contPct}%"></div>
+                  </div>
+                </div>
+
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="${stats.allAirportsRented ? 'text-emerald-400 font-bold' : 'text-slate-300'}">${stats.allAirportsRented ? '✅' : '⬜'} Buka/Sewa Semua Bandara di Semua Kawasan</span>
+                    <span class="font-mono font-bold ${stats.allAirportsRented ? 'text-emerald-400' : 'text-amber-400'}">${stats.rentedAirportsCount} / ${stats.totalRentableAirportsCount}</span>
+                  </div>
+                  <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                    <div class="h-full ${stats.allAirportsRented ? 'bg-emerald-400' : 'bg-amber-400'} transition-all" style="width: ${apPct}%"></div>
+                  </div>
+                </div>
+              </div>
+
+              <button onclick="game.buyAirlineInternationalLicense('${biz.instanceId}')" class="btn-press w-full py-3 rounded-xl font-black text-xs transition ${
+                canBuy
+                  ? 'bg-gradient-to-r from-indigo-500 via-blue-500 to-emerald-400 hover:brightness-110 text-slate-950 shadow-lg shadow-blue-500/20'
+                  : 'bg-slate-800 text-slate-400 border border-slate-700'
+              }">
+                ${stats.canBuyInternationalLicense
+                  ? `🌍 Beli Lisensi Internasional (${this.formatCompact(intlCfg.licenseCost)})`
+                  : `🔒 Lengkapi Semua Kawasan & Bandara untuk Lisensi (${this.formatCompact(intlCfg.licenseCost)})`}
+              </button>
+            </div>
+          `;
+        } else {
+          const intlCardsHtml = intlRoutes.map((route, idx) => {
+            const cont = continents.find(c => c.id === route.continentId);
+            const rState = (biz.internationalRoutes && biz.internationalRoutes[route.id]) || null;
+            const isLaunched = !!(rState && rState.launched);
+            const reqPlanesText = (route.requiredPlanes || []).map(req => {
+              const cat = AIRCRAFT_CATEGORIES[req.category] || { shortName: req.category, icon: '✈️' };
+              return `${req.count}× ${cat.icon} ${cat.shortName}`;
+            }).join(' + ');
+
+            if (isLaunched) {
+              const rDetail = stats.intlRouteDetails.find(rd => rd.route.id === route.id);
+              const isOperating = rDetail && rDetail.isOperating;
+              const reason = rDetail ? rDetail.reason : 'no_plane';
+              const assignedListHtml = (rDetail && rDetail.assignedPlanes ? rDetail.assignedPlanes : []).map(p => {
+                const mod = AIRLINE_AIRCRAFT_CATALOG.find(x => x.id === p.modelId);
+                const statusColor = p.maintenanceInProgress ? 'text-amber-300' : (p.isGrounded ? 'text-rose-400' : 'text-emerald-400');
+                const statusLabel = p.maintenanceInProgress ? '🔧 Maintenance' : (p.isGrounded ? '🔴 Grounded' : '🟢 Mengudara');
+                return `<span class="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[10px] font-semibold text-slate-200">${mod ? mod.icon + ' ' + mod.name : p.modelId} <strong class="${statusColor}">(${statusLabel})</strong></span>`;
+              }).join('');
+
+              return `
+                <div class="glass-panel p-3 rounded-2xl border ${isOperating ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-rose-500/40 bg-rose-500/5'} space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0 flex-1">
+                      <span class="text-2xl shrink-0">${route.flag}</span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <h5 class="font-black text-white text-xs">${idx + 1}. ${route.country} (${route.code})</h5>
+                          <span class="text-[9px] px-1.5 py-0.5 rounded-full font-black ${
+                            isOperating ? 'bg-emerald-500 text-slate-950' : (reason === 'maintenance' ? 'bg-amber-500 text-slate-950' : 'bg-rose-500 text-white')
+                          }">
+                            ${isOperating ? '🟢 Aktif' : (reason === 'maintenance' ? '🔧 Maintenance' : '🔴 Grounded')}
+                          </span>
+                        </div>
+                        <div class="text-[10px] text-slate-400">${cont ? cont.name : route.continentId} • CGK ⇄ ${route.code} (${route.distanceKm.toLocaleString('id-ID')} km)</div>
+                      </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="text-xs font-mono font-black ${isOperating ? 'text-emerald-400' : 'text-rose-400'}">
+                        ${isOperating ? `+${this.formatCompact(route.hourlyRevenue)}/j` : 'Rp 0/j'}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-1">${assignedListHtml}</div>
+                  <button onclick="game.recallAirlineInternationalFlight('${biz.instanceId}', '${route.id}')" class="btn-press w-full py-1.5 rounded-xl bg-slate-900 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-700 text-[10px] font-bold">
+                    🛬 Hentikan & Tarik Pesawat
+                  </button>
+                </div>
+              `;
+            }
+
+            const readiness = this.checkAirportLaunchReadiness(biz, route);
+            return `
+              <div class="glass-panel p-3 rounded-2xl border border-slate-800 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-2xl shrink-0">${route.flag}</span>
+                    <div class="min-w-0">
+                      <h5 class="font-bold text-white text-xs">${idx + 1}. ${route.country} — ${route.city} (${route.code})</h5>
+                      <div class="text-[10px] text-slate-400">${cont ? cont.name : route.continentId} • CGK ⇄ ${route.code} (${route.distanceKm.toLocaleString('id-ID')} km)</div>
+                    </div>
+                  </div>
+                  <span class="text-xs font-mono font-black text-emerald-400 shrink-0">+${this.formatCompact(route.hourlyRevenue)}/j</span>
+                </div>
+                <div class="p-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-[10px] gap-2">
+                  <span class="text-slate-400">Syarat Pesawat: <strong class="text-white">${reqPlanesText}</strong></span>
+                  <span class="font-bold ${readiness.allMet ? 'text-emerald-400' : 'text-amber-400'} shrink-0">${readiness.allMet ? '✓ Siap' : 'Kurang Armada'}</span>
+                </div>
+                <button onclick="game.launchAirlineInternationalFlight('${biz.instanceId}', '${route.id}')" class="btn-press w-full py-2 rounded-xl font-black text-xs transition ${
+                  readiness.allMet
+                    ? 'bg-gradient-to-r from-indigo-500 to-emerald-400 text-slate-950 shadow-md shadow-indigo-500/20 hover:brightness-110'
+                    : 'bg-slate-800 text-slate-400 border border-slate-700'
+                }">
+                  ${readiness.allMet ? `🛫 Launch Flight CGK ⇄ ${route.code}` : `⚠️ Butuh ${reqPlanesText} Menganggur`}
+                </button>
+              </div>
+            `;
+          }).join('');
+
+          airlineTabContent = `
+            <div class="p-3.5 rounded-2xl bg-gradient-to-r from-indigo-600/15 via-blue-500/10 to-transparent border border-indigo-500/40 space-y-1.5 mb-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-[10px] text-indigo-300 font-black uppercase tracking-wider">🛫 1 Hub Utama Penerbangan Internasional</div>
+                  <h4 class="font-black text-white text-xs sm:text-sm">${hubAirport ? `${hubAirport.flag} ${hubAirport.name} (${hubAirport.code})` : 'CGK - Jakarta'}</h4>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">Lisensi Aktif</span>
+              </div>
+              <div class="text-[11px] text-slate-300 flex items-center justify-between">
+                <span>${stats.intlLaunchedCount}/${intlRoutes.length} Negara Terhubung</span>
+                <span class="font-mono font-bold text-emerald-400">+${this.formatCompact(stats.intlGrossRevenue)}/jam</span>
+              </div>
+            </div>
+            <div class="space-y-2.5">
+              ${intlCardsHtml}
+            </div>
+          `;
+        }
+      }
+
+      // SUB-TAB 3: ARMADA PESAWAT DIMILIKI (TERPISAH SEPERTI TAXI & LOGISTIK)
       else if (this.detailSubTab === 'fleet') {
         const ownedPlanes = biz.planes || [];
 
@@ -3020,6 +3195,11 @@ Object.assign(GameEngine.prototype, {
           const airPct = Math.max(0, Math.min(100, (leftH / maxH) * 100));
 
           const assignedRoute = stats.routeDetails.find(rd => rd.apState.launched && (rd.apState.assignedPlaneIds || []).includes(plane.id));
+          const assignedIntl = stats.intlRouteDetails.find(rd => rd.rState.launched && (rd.rState.assignedPlaneIds || []).includes(plane.id));
+          const routeBadge = assignedRoute
+            ? `🛫 Rute ${assignedRoute.airport.code}`
+            : (assignedIntl ? `🌍 Intl ${assignedIntl.route.code}` : '🅿️ Siap Terbang');
+          const hasRoute = !!(assignedRoute || assignedIntl);
 
           let maintStatusBlock = '';
           if (maintProg) {
@@ -3059,9 +3239,9 @@ Object.assign(GameEngine.prototype, {
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <h5 class="font-bold text-white text-xs truncate">#${idx + 1} ${model.name}</h5>
                       <span class="text-[9px] px-2 py-0.5 rounded-full font-black ${
-                        maintProg ? 'bg-amber-500 text-slate-950' : (isGrounded ? 'bg-rose-500 text-white' : (assignedRoute ? 'bg-emerald-500 text-slate-950' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'))
+                        maintProg ? 'bg-amber-500 text-slate-950' : (isGrounded ? 'bg-rose-500 text-white' : (hasRoute ? 'bg-emerald-500 text-slate-950' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'))
                       }">
-                        ${maintProg ? '🔧 Maintenance' : (isGrounded ? '🔴 Grounded' : (assignedRoute ? `🛫 Rute ${assignedRoute.airport.code}` : '🅿️ Siap Terbang'))}
+                        ${maintProg ? '🔧 Maintenance' : (isGrounded ? '🔴 Grounded' : routeBadge)}
                       </span>
                     </div>
                     <div class="text-[10px] text-slate-400">${catInfo.name} • ${model.manufacturer}</div>
@@ -3087,6 +3267,35 @@ Object.assign(GameEngine.prototype, {
           `;
         }).join('');
 
+        airlineTabContent = `
+          <!-- Daftar Armada Pesawat Dimiliki -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400">Armada Pesawat Dimiliki (${ownedPlanes.length} Unit)</h4>
+              <span class="text-[11px] font-mono text-emerald-400 font-bold">${stats.operatingPlanesCount} Laik • ${stats.inMaintenancePlanesCount} Hangar • ${stats.groundedPlanesCount} Grounded</span>
+            </div>
+            <div class="space-y-2.5">
+              ${ownedPlanesHtml.length > 0 ? ownedPlanesHtml : `
+                <div class="text-xs text-slate-400 text-center py-6 bg-slate-950 rounded-xl border border-slate-800 space-y-2.5">
+                  <div class="text-3xl">✈️</div>
+                  <p>Belum ada pesawat di hanggar Anda. Buka tab <strong>Beli Pesawat</strong> untuk membeli armada baru!</p>
+                  <button onclick="game.setDetailSubTab('buy_plane')" class="btn-press px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs">
+                    🛒 Ke Showroom Pesawat
+                  </button>
+                </div>
+              `}
+            </div>
+            ${ownedPlanesHtml.length > 0 ? `
+              <button onclick="game.setDetailSubTab('buy_plane')" class="btn-press w-full mt-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-emerald-500/30 text-xs font-bold">
+                + Beli Pesawat Baru di Showroom
+              </button>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      // SUB-TAB 4: SHOWROOM PEMBELIAN PESAWAT (TERPISAH SEPERTI TAXI & LOGISTIK)
+      else if (this.detailSubTab === 'buy_plane') {
         const showroomHtml = AIRLINE_AIRCRAFT_CATALOG.map(model => {
           const catInfo = AIRCRAFT_CATEGORIES[model.category] || { name: model.category };
           const canAfford = this.state.cash >= model.price;
@@ -3125,22 +3334,16 @@ Object.assign(GameEngine.prototype, {
         }).join('');
 
         airlineTabContent = `
-          <!-- Daftar Armada Pesawat Dimiliki -->
-          <div class="mb-4">
-            <div class="flex items-center justify-between mb-2">
-              <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400">Armada Pesawat Dimiliki (${ownedPlanes.length} Unit)</h4>
-              <span class="text-[11px] font-mono text-emerald-400 font-bold">${stats.operatingPlanesCount} Laik • ${stats.inMaintenancePlanesCount} Hangar • ${stats.groundedPlanesCount} Grounded</span>
-            </div>
-            <div class="space-y-2.5">
-              ${ownedPlanesHtml.length > 0 ? ownedPlanesHtml : '<div class="text-xs text-slate-400 text-center py-4 bg-slate-950 rounded-xl border border-slate-800">Belum ada pesawat. Silakan beli armada di showroom bawah!</div>'}
-            </div>
-          </div>
-
-          <!-- Showroom Pembelian Pesawat -->
           <div>
-            <div class="mb-2">
-              <h4 class="text-xs uppercase tracking-wider font-extrabold text-slate-400 mb-0.5">Showroom Pembelian Pesawat Baru (8 Model)</h4>
-              <p class="text-[11px] text-slate-400">Beli tipe dan jumlah pesawat yang dibutuhkan untuk Launch Flight di setiap bandara benua.</p>
+            <div class="mb-3 p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs">
+              <div>
+                <h4 class="text-xs uppercase tracking-wider font-extrabold text-white">Showroom Pesawat (${AIRLINE_AIRCRAFT_CATALOG.length} Model)</h4>
+                <p class="text-[10px] text-slate-400 mt-0.5">Beli pesawat sesuai syarat Launch Flight benua atau penerbangan internasional.</p>
+              </div>
+              <div class="text-right shrink-0">
+                <span class="text-[10px] text-slate-400 block">Kas Tunai</span>
+                <span class="font-mono font-black text-emerald-400">${this.formatCompact(this.state.cash)}</span>
+              </div>
             </div>
             <div class="space-y-3">
               ${showroomHtml}
@@ -3296,24 +3499,36 @@ Object.assign(GameEngine.prototype, {
             </div>
           </div>
 
-          <!-- Sub-Tab Switcher -->
-          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 rounded-xl border border-slate-800">
-            <button onclick="game.setDetailSubTab('routes')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
+          <!-- Sub-Tab Switcher (Terpisah seperti Taxi & Logistik + Internasional) -->
+          <div class="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 bg-slate-900/90 rounded-xl border border-slate-800">
+            <button onclick="game.setDetailSubTab('routes')" class="py-1.5 px-1 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 ${
               this.detailSubTab === 'routes' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
             }">
-              <span>🌐 Benua (${stats.launchedAirportsCount}/${stats.rentedAirportsCount})</span>
-              ${stats.signingCount > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] bg-blue-500 text-white font-bold animate-pulse">${stats.signingCount}</span>` : ''}
+              <span>🌐 Benua</span>
+              ${stats.signingCount > 0 ? `<span class="px-1 rounded-full text-[9px] bg-blue-500 text-white font-bold animate-pulse">${stats.signingCount}</span>` : ''}
             </button>
-            <button onclick="game.setDetailSubTab('fleet')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
+            <button onclick="game.setDetailSubTab('international')" class="py-1.5 px-1 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 ${
+              this.detailSubTab === 'international' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+            }">
+              <span>🌍 Intl</span>
+              <span class="px-1 rounded-full text-[9px] ${stats.internationalLicense ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-amber-300'} font-bold">${stats.internationalLicense ? stats.intlLaunchedCount : '🔒'}</span>
+            </button>
+            <button onclick="game.setDetailSubTab('fleet')" class="py-1.5 px-1 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 ${
               this.detailSubTab === 'fleet' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
             }">
-              <span>✈️ Armada (${stats.totalPlanes})</span>
+              <span>✈️ Armada</span>
+              <span class="px-1 rounded-full text-[9px] ${this.detailSubTab === 'fleet' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'} font-black">${stats.totalPlanes}</span>
             </button>
-            <button onclick="game.setDetailSubTab('maintenance')" class="flex-1 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
+            <button onclick="game.setDetailSubTab('buy_plane')" class="py-1.5 px-1 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 ${
+              this.detailSubTab === 'buy_plane' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+            }">
+              <span>🛒 Beli</span>
+            </button>
+            <button onclick="game.setDetailSubTab('maintenance')" class="py-1.5 px-1 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 ${
               this.detailSubTab === 'maintenance' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
             }">
-              <span>🔧 Maintenance</span>
-              ${(stats.groundedPlanesCount + stats.inMaintenancePlanesCount) > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] bg-rose-500 text-white font-bold animate-pulse">${stats.groundedPlanesCount + stats.inMaintenancePlanesCount}</span>` : ''}
+              <span>🔧 Servis</span>
+              ${(stats.groundedPlanesCount + stats.inMaintenancePlanesCount) > 0 ? `<span class="px-1 rounded-full text-[9px] bg-rose-500 text-white font-bold animate-pulse">${stats.groundedPlanesCount + stats.inMaintenancePlanesCount}</span>` : ''}
             </button>
           </div>
 
@@ -4426,7 +4641,7 @@ Object.assign(GameEngine.prototype, {
       const ownedCrypto = [];
       CRYPTO_CATALOG.forEach(coin => {
         const userHold = this.state.crypto[coin.symbol] || { amount: 0, totalCost: 0 };
-        if (userHold.amount > 0.00001) {
+        if (userHold.amount > 0.0000001) {
           const price = this.cryptoPrices[coin.symbol] || coin.basePrice;
           const marketVal = userHold.amount * price;
           const pnl = marketVal - userHold.totalCost;
@@ -4575,8 +4790,8 @@ Object.assign(GameEngine.prototype, {
             <div class="glass-panel p-3.5 rounded-2xl border border-slate-800/80 mb-3 card-transition cursor-pointer hover:border-amber-500/50" onclick="game.openCryptoDetail('${coin.symbol}')">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2.5">
-                  <div class="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center text-lg font-bold" style="color: ${coin.color}">
-                    ${coin.icon}
+                  <div class="w-10 h-10 rounded-full overflow-hidden flex items-center justify-center shrink-0 shadow-md bg-slate-900 border border-slate-700/80">
+                    <img src="${coin.logo || 'images/crypto_bitcoin.svg'}" alt="${coin.name}" class="w-full h-full object-contain">
                   </div>
                   <div>
                     <div class="flex items-center gap-1.5">
@@ -4602,8 +4817,8 @@ Object.assign(GameEngine.prototype, {
               <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
                 <div>
                   <span class="text-slate-400">Saldo: </span>
-                  <span class="font-bold text-white">${(userHold.amount > 0.00001 ? userHold.amount : 0).toFixed(4)} ${coin.symbol}</span>
-                  ${userHold.amount > 0.00001 ? `
+                  <span class="font-bold text-white">${(userHold.amount > 0.0000001 ? (userHold.amount < 0.01 ? userHold.amount.toFixed(6) : userHold.amount.toFixed(4)) : '0.0000')} ${coin.symbol}</span>
+                  ${userHold.amount > 0.0000001 ? `
                     <div class="text-[11px] ${profitLoss >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
                       ${profitLoss >= 0 ? '+' : ''}${this.formatCompact(profitLoss)}
                     </div>
@@ -4963,6 +5178,7 @@ Object.assign(GameEngine.prototype, {
           portCont.innerHTML = ownedProps.map(({ prop, pData, gross, maint, net, val }) => {
             const cond = pData.condition !== undefined ? pData.condition : 100;
             const condPercent = Math.round(cond);
+            const condLabel = cond.toFixed(1);
             const furnCost = prop.furnitureCost * pData.count;
             const netCost = prop.internetCost * pData.count;
             const serviceCost = Math.round(prop.price * 0.03 * pData.count * ((100 - cond) / 100)) + 500000;
@@ -5019,11 +5235,11 @@ Object.assign(GameEngine.prototype, {
                     <div class="flex items-center justify-between text-xs">
                       <span class="text-slate-400">Kondisi Fisik Properti:</span>
                       <span class="font-bold ${condPercent > 70 ? 'text-emerald-400' : (condPercent > 40 ? 'text-amber-400' : 'text-rose-400')}">
-                        ${condPercent}% ${condPercent === 100 ? 'Prima' : (condPercent > 70 ? 'Baik' : 'Butuh Renovasi')}
+                        ${condLabel}% ${cond >= 99.95 ? 'Prima' : (cond > 70 ? 'Baik' : 'Butuh Renovasi')}
                       </span>
                     </div>
                     <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                      <div class="h-full ${condPercent > 70 ? 'bg-emerald-400' : (condPercent > 40 ? 'bg-amber-400' : 'bg-rose-500')} transition-all" style="width: ${condPercent}%"></div>
+                      <div class="h-full ${condPercent > 70 ? 'bg-emerald-400' : (condPercent > 40 ? 'bg-amber-400' : 'bg-rose-500')} transition-all" style="width: ${cond.toFixed(1)}%"></div>
                     </div>
                   </div>
 
@@ -5765,13 +5981,13 @@ Object.assign(GameEngine.prototype, {
         const sellVal = Math.round(it.price * 0.75);
 
         html += `
-          <div class="glass-panel p-3.5 rounded-2xl border ${isOwned ? 'border-amber-400/40 bg-gradient-to-r from-amber-500/5 to-transparent' : 'border-slate-800/80'} flex items-center justify-between gap-3 shadow-md card-transition">
-            <div class="flex items-center gap-3 min-w-0">
+          <div onclick="game.openCollectionItemModal('${sub.collKey}', '${it.id}')" class="glass-panel p-3.5 rounded-2xl border ${isOwned ? 'border-amber-400/40 bg-gradient-to-r from-amber-500/5 to-transparent' : 'border-slate-800/80'} flex items-center justify-between gap-3 shadow-md card-transition cursor-pointer hover:border-amber-400/60">
+            <div class="flex items-center gap-3 min-w-0 flex-1">
               <div class="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700/80 flex items-center justify-center shrink-0 overflow-hidden text-2xl">
                 ${it.image ? `<img src="${it.image}" alt="${it.name}" class="w-full h-full object-cover">` : (it.icon || '💎')}
               </div>
-              <div class="min-w-0">
-                <div class="font-extrabold text-xs text-white truncate">${it.name}</div>
+              <div class="min-w-0 flex-1">
+                <div class="font-extrabold text-xs text-white leading-snug break-words">${it.name}</div>
                 <div class="text-[10px] text-amber-400 font-semibold mt-0.5">⭐ +${it.prestige.toLocaleString()} Prestise</div>
                 <div class="text-[11px] font-bold text-slate-300">${this.formatMoney(it.price)}</div>
               </div>
@@ -5780,11 +5996,11 @@ Object.assign(GameEngine.prototype, {
             <div class="shrink-0 flex items-center gap-1.5">
               ${isOwned ? `
                 <span class="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">✓ Dimiliki</span>
-                <button onclick="game.sellCollectionItem('${sub.collKey}', '${it.id}')" class="btn-press px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-rose-900/40 text-slate-300 hover:text-rose-300 border border-slate-700 text-[10px] font-bold">
+                <button onclick="event.stopPropagation(); game.sellCollectionItem('${sub.collKey}', '${it.id}')" class="btn-press px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-rose-900/40 text-slate-300 hover:text-rose-300 border border-slate-700 text-[10px] font-bold">
                   Lelang (${this.formatCompact(sellVal)})
                 </button>
               ` : `
-                <button onclick="game.buyCollectionItem('${sub.collKey}', '${it.id}')" class="btn-press px-3.5 py-1.5 rounded-xl font-black text-xs transition ${
+                <button onclick="event.stopPropagation(); game.buyCollectionItem('${sub.collKey}', '${it.id}')" class="btn-press px-3.5 py-1.5 rounded-xl font-black text-xs transition ${
                   canAfford
                     ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md shadow-amber-400/20'
                     : 'bg-slate-800 text-slate-400 border border-slate-700'
