@@ -4989,3 +4989,87 @@ const HEDGE_FUND_LEVELS = [
   { level: 5, title: 'Sovereign Alpha Syndicate', icon: '💎', baseAumGrowth: 200000000000, requiredNextAum: 4000000000000 },
   { level: 6, title: 'Apex Global Capital Empire', icon: '👑', baseAumGrowth: 550000000000, requiredNextAum: 10000000000000 }
 ];
+
+// ==========================================
+// YAYASAN FILANTROPI (FOUNDATION)
+// ==========================================
+
+const FOUNDATION_CONFIG = {
+  foundingCost: 5000000000, // Rp 5 Miliar biaya pendirian & legalitas yayasan
+  defaultName: 'Yayasan Filantropi Nusantara'
+};
+
+const FOUNDATION_TIERS = [
+  { level: 1, title: 'Inisiatif Sosial Lokal', icon: '🌱', minDonation: 0, prestigeBonus: 10000 },
+  { level: 2, title: 'Yayasan Peduli Nasional', icon: '🤝', minDonation: 25000000000, prestigeBonus: 35000 },
+  { level: 3, title: 'Lembaga Kemanusiaan Regional', icon: '🎗️', minDonation: 100000000000, prestigeBonus: 100000 },
+  { level: 4, title: 'Global Impact Foundation', icon: '🌍', minDonation: 500000000000, prestigeBonus: 300000 },
+  { level: 5, title: 'World Philanthropy Council', icon: '🏛️', minDonation: 2500000000000, prestigeBonus: 900000 },
+  { level: 6, title: 'Legacy of Humanity Endowment', icon: '👑', minDonation: 10000000000000, prestigeBonus: 2500000 }
+];
+
+const FOUNDATION_CAUSES = [
+  {
+    id: 'education',
+    name: 'Beasiswa & Pendidikan',
+    icon: '🎓',
+    prestigePerBillion: 1200,
+    desc: 'Mendirikan sekolah, beasiswa kuliah, dan perpustakaan digital di daerah tertinggal.'
+  },
+  {
+    id: 'health',
+    name: 'Kesehatan & Rumah Sakit Gratis',
+    icon: '🏥',
+    prestigePerBillion: 1350,
+    desc: 'Membangun klinik gratis, pengadaan obat, dan layanan kesehatan ibu & anak.'
+  },
+  {
+    id: 'environment',
+    name: 'Konservasi Alam & Energi Hijau',
+    icon: '🌳',
+    prestigePerBillion: 1100,
+    desc: 'Reboisasi hutan, perlindungan satwa langka, dan transisi energi bersih masyarakat.'
+  },
+  {
+    id: 'disaster',
+    name: 'Tanggap Bencana & Pangan Dunia',
+    icon: '🚑',
+    prestigePerBillion: 1500,
+    desc: 'Bantuan darurat kemanusiaan, air bersih, dan pasokan pangan saat krisis melanda.'
+  }
+];
+
+const FOUNDATION_FUNDING_PACKAGES = [
+  {
+    id: 'fund_scholarship',
+    name: 'Pembiayaan Operasional Beasiswa',
+    icon: '📚',
+    cost: 5000000000, // Rp 5 Miliar
+    prestige: 6500,
+    desc: 'Biayai biaya kuliah, buku, dan asrama penerima beasiswa secara berulang.'
+  },
+  {
+    id: 'fund_clinic',
+    name: 'Pembiayaan Klinik & Obat Gratis',
+    icon: '💊',
+    cost: 25000000000, // Rp 25 Miliar
+    prestige: 36000,
+    desc: 'Suntikan dana rutin untuk tenaga medis, obat-obatan, dan layanan ambulans.'
+  },
+  {
+    id: 'fund_green',
+    name: 'Pembiayaan Proyek Energi Hijau',
+    icon: '☀️',
+    cost: 100000000000, // Rp 100 Miliar
+    prestige: 155000,
+    desc: 'Danai pembangunan panel surya desa dan reboisasi lahan kritis berulang kali.'
+  },
+  {
+    id: 'fund_endowment',
+    name: 'Pembiayaan Dana Abadi Global',
+    icon: '🏦',
+    cost: 500000000000, // Rp 500 Miliar
+    prestige: 820000,
+    desc: 'Tambahan modal dana abadi yayasan berskala besar tanpa batas frekuensi.'
+  }
+];

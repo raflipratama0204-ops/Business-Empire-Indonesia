@@ -58,6 +58,17 @@ class GameEngine {
       properties: {}, // { [id]: count }
       luxury: [],     // [ id ]
       residenceLevel: 0, // 0 = Belum membeli residence
+      foundation: {
+        founded: false,
+        name: '',
+        foundedAt: null,
+        totalDonated: 0,
+        totalFunded: 0,
+        fundingCount: 0,
+        fundingCounts: {},
+        causes: { education: 0, health: 0, environment: 0, disaster: 0 },
+        donationHistory: []
+      },
       taxes: {
         business: { unpaid: 0, deadline: null, suspended: false, totalPaidLifetime: 0, totalAutoPaidLifetime: 0 },
         property: { unpaid: 0, deadline: null, suspended: false, totalPaidLifetime: 0, totalAutoPaidLifetime: 0 },
@@ -1002,6 +1013,31 @@ class GameEngine {
         this.state = Object.assign(this.getDefaultState(), parsed);
         if (!Array.isArray(this.state.businessGroups)) {
           this.state.businessGroups = [];
+        }
+        if (!this.state.foundation || typeof this.state.foundation !== 'object') {
+          this.state.foundation = {
+            founded: false,
+            name: '',
+            foundedAt: null,
+            totalDonated: 0,
+            totalFunded: 0,
+            fundingCount: 0,
+            fundingCounts: {},
+            causes: { education: 0, health: 0, environment: 0, disaster: 0 },
+            donationHistory: []
+          };
+        } else {
+          if (typeof this.state.foundation.totalFunded !== 'number') this.state.foundation.totalFunded = 0;
+          if (typeof this.state.foundation.fundingCount !== 'number') this.state.foundation.fundingCount = 0;
+          if (!this.state.foundation.fundingCounts || typeof this.state.foundation.fundingCounts !== 'object') {
+            this.state.foundation.fundingCounts = {};
+          }
+          if (!this.state.foundation.causes || typeof this.state.foundation.causes !== 'object') {
+            this.state.foundation.causes = { education: 0, health: 0, environment: 0, disaster: 0 };
+          }
+          if (!Array.isArray(this.state.foundation.donationHistory)) {
+            this.state.foundation.donationHistory = [];
+          }
         }
         // Migrasi armada taksi legacy veh_sedan -> veh_vios
         if (Array.isArray(this.state.businesses)) {

@@ -900,6 +900,232 @@ Object.assign(GameEngine.prototype, {
     this.render();
   },
 
+  getFoundationStatus() {
+    const f = (this.state.foundation && typeof this.state.foundation === 'object')
+      ? this.state.foundation
+      : { founded: false, name: '', foundedAt: null, totalDonated: 0, causes: {}, donationHistory: [] };
+    const tiers = typeof FOUNDATION_TIERS !== 'undefined' ? FOUNDATION_TIERS : [];
+    const causes = typeof FOUNDATION_CAUSES !== 'undefined' ? FOUNDATION_CAUSES : [];
+    const totalDonated = Math.max(0, f.totalDonated || 0);
+
+    let tier = tiers[0] || { level: 1, title: 'Inisiatif Sosial', icon: '🌱', minDonation: 0, prestigeBonus: 0 };
+    let nextTier = null;
+    for (let i = 0; i < tiers.length; i++) {
+      if (totalDonated >= tiers[i].minDonation) {
+        tier = tiers[i];
+        nextTier = tiers[i + 1] || null;
+      }
+    }
+
+    let donationPrestige = 0;
+    causes.forEach(c => {
+      const amt = (f.causes && f.causes[c.id]) || 0;
+      donationPrestige += Math.floor((amt / 1000000000) * (c.prestigePerBillion || 1000));
+    });
+
+    const fundingPkgs = typeof FOUNDATION_FUNDING_PACKAGES !== 'undefined' ? FOUNDATION_FUNDING_PACKAGES : [];
+    const fundingCounts = (f.fundingCounts && typeof f.fundingCounts === 'object') ? f.fundingCounts : {};
+    let fundingPrestige = 0;
+    fundingPkgs.forEach(pkg => {
+      const cnt = fundingCounts[pkg.id] || 0;
+      fundingPrestige += cnt * (pkg.prestige || 0);
+    });
+
+    const totalPrestige = f.founded ? ((tier.prestigeBonus || 0) + donationPrestige + fundingPrestige) : 0;
+    let progressPct = 100;
+    if (nextTier) {
+      const span = Math.max(1, nextTier.minDonation - tier.minDonation);
+      progressPct = Math.min(100, Math.max(0, Math.round(((totalDonated - tier.minDonation) / span) * 100)));
+    }
+
+    return {
+      founded: !!f.founded,
+      name: f.name || (typeof FOUNDATION_CONFIG !== 'undefined' ? FOUNDATION_CONFIG.defaultName : 'Yayasan Filantropi'),
+      foundedAt: f.foundedAt,
+      totalDonated,
+      totalFunded: f.totalFunded || 0,
+      fundingCount: f.fundingCount || 0,
+      fundingCounts,
+      causes: f.causes || {},
+      donationHistory: Array.isArray(f.donationHistory) ? f.donationHistory : [],
+      tier,
+      nextTier,
+      progressPct,
+      totalPrestige
+    };
+  },
+
+  createFoundation() {
+    const cfg = typeof FOUNDATION_CONFIG !== 'undefined'
+      ? FOUNDATION_CONFIG
+      : { foundingCost: 5000000000, defaultName: 'Yayasan Filantropi Nusantara' };
+
+    if (this.state.foundation && this.state.foundation.founded) {
+      this.showToast('Anda sudah mendirikan Foundation!', 'info');
+      return;
+    }
+
+    if (this.state.cash < cfg.foundingCost) {
+      window.sound.playError();
+      this.showToast(`Uang tunai belum cukup untuk mendirikan Foundation! Butuh ${this.formatMoney(cfg.foundingCost)}.`, 'error');
+      return;
+    }
+
+    const input = document.getElementById('foundation-name-input');
+    const rawName = input ? input.value.trim() : '';
+    const finalName = rawName.length >= 3 ? rawName.slice(0, 48) : cfg.defaultName;
+
+    this.state.cash -= cfg.foundingCost;
+    this.state.foundation = {
+      founded: true,
+      name: finalName,
+      foundedAt: Date.now(),
+      totalDonated: 0,
+      totalFunded: 0,
+      fundingCount: 0,
+      fundingCounts: {},
+      causes: { education: 0, health: 0, environment: 0, disaster: 0 },
+      donationHistory: []
+    };
+
+    window.sound.playUpgrade();
+    this.showToast(`🏛️ Selamat! "${finalName}" resmi berdiri! Mulai berdonasi untuk membangun reputasi global.`, 'success');
+    this.saveGame();
+    this.render();
+  },
+
+  renameFoundation() {
+    if (!this.state.foundation || !this.state.foundation.founded) return;
+    const currentName = this.state.foundation.name || 'Yayasan Filantropi Nusantara';
+    const nextName = prompt('Masukkan nama baru untuk Foundation Anda:', currentName);
+    if (!nextName) return;
+    const cleaned = nextName.trim().slice(0, 48);
+    if (cleaned.length < 3) {
+      this.showToast('Nama Foundation minimal 3 karakter!', 'error');
+      return;
+    }
+    this.state.foundation.name = cleaned;
+    window.sound.playClick();
+    this.showToast(`Nama Foundation diubah menjadi "${cleaned}".`, 'success');
+    this.saveGame();
+    this.render();
+  },
+
+  donateToFoundation(causeId, amount) {
+    if (!this.state.foundation || !this.state.foundation.founded) {
+      window.sound.playError();
+      this.showToast('Dirikan Foundation terlebih dahulu sebelum berdonasi!', 'error');
+      return;
+    }
+    const causes = typeof FOUNDATION_CAUSES !== 'undefined' ? FOUNDATION_CAUSES : [];
+    const cause = causes.find(c => c.id === causeId);
+    if (!cause) return;
+
+    const cleanAmount = Math.floor(Number(amount) || 0);
+    if (cleanAmount <= 0) {
+      window.sound.playError();
+      this.showToast('Masukkan nominal donasi yang valid!', 'error');
+      return;
+    }
+    if (this.state.cash < cleanAmount) {
+      window.sound.playError();
+      this.showToast(`Uang tunai belum cukup untuk berdonasi ${this.formatCompact(cleanAmount)}!`, 'error');
+      return;
+    }
+
+    const prevLevel = this.getFoundationStatus().tier.level;
+
+    this.state.cash -= cleanAmount;
+    this.state.foundation.totalDonated = (this.state.foundation.totalDonated || 0) + cleanAmount;
+    if (!this.state.foundation.causes) this.state.foundation.causes = {};
+    this.state.foundation.causes[causeId] = (this.state.foundation.causes[causeId] || 0) + cleanAmount;
+    if (!Array.isArray(this.state.foundation.donationHistory)) this.state.foundation.donationHistory = [];
+    this.state.foundation.donationHistory.unshift({
+      causeId,
+      causeName: cause.name,
+      icon: cause.icon,
+      amount: cleanAmount,
+      timestamp: Date.now()
+    });
+    if (this.state.foundation.donationHistory.length > 15) {
+      this.state.foundation.donationHistory.length = 15;
+    }
+
+    const nextStatus = this.getFoundationStatus();
+    if (nextStatus.tier.level > prevLevel) {
+      window.sound.playUpgrade();
+      this.showToast(`🎉 Foundation naik ke Level ${nextStatus.tier.level}: ${nextStatus.tier.title}!`, 'success');
+    } else {
+      window.sound.playCash();
+      this.showToast(`${cause.icon} Donasi ${this.formatCompact(cleanAmount)} berhasil disalurkan ke ${cause.name}!`, 'success');
+    }
+    this.saveGame();
+    this.render();
+  },
+
+  donateFoundationCustom(causeId) {
+    const input = document.getElementById('foundation-custom-amount');
+    const amountM = parseFloat(input ? input.value : 0) || 0;
+    if (amountM <= 0) {
+      window.sound.playError();
+      this.showToast('Masukkan nominal donasi (dalam Miliar Rp)!', 'error');
+      return;
+    }
+    this.donateToFoundation(causeId, Math.round(amountM * 1000000000));
+  },
+
+  fundFoundationPackage(pkgId) {
+    if (!this.state.foundation || !this.state.foundation.founded) {
+      window.sound.playError();
+      this.showToast('Dirikan Foundation terlebih dahulu sebelum melakukan pembiayaan!', 'error');
+      return;
+    }
+    const pkgs = typeof FOUNDATION_FUNDING_PACKAGES !== 'undefined' ? FOUNDATION_FUNDING_PACKAGES : [];
+    const pkg = pkgs.find(p => p.id === pkgId);
+    if (!pkg) return;
+
+    if (this.state.cash < pkg.cost) {
+      window.sound.playError();
+      this.showToast(`Uang tunai belum cukup untuk ${pkg.name}! Butuh ${this.formatCompact(pkg.cost)}.`, 'error');
+      return;
+    }
+
+    const prevLevel = this.getFoundationStatus().tier.level;
+
+    this.state.cash -= pkg.cost;
+    this.state.foundation.totalDonated = (this.state.foundation.totalDonated || 0) + pkg.cost;
+    this.state.foundation.totalFunded = (this.state.foundation.totalFunded || 0) + pkg.cost;
+    this.state.foundation.fundingCount = (this.state.foundation.fundingCount || 0) + 1;
+    if (!this.state.foundation.fundingCounts || typeof this.state.foundation.fundingCounts !== 'object') {
+      this.state.foundation.fundingCounts = {};
+    }
+    this.state.foundation.fundingCounts[pkgId] = (this.state.foundation.fundingCounts[pkgId] || 0) + 1;
+
+    if (!Array.isArray(this.state.foundation.donationHistory)) this.state.foundation.donationHistory = [];
+    this.state.foundation.donationHistory.unshift({
+      causeId: pkg.id,
+      causeName: `Pembiayaan: ${pkg.name}`,
+      icon: pkg.icon,
+      amount: pkg.cost,
+      timestamp: Date.now()
+    });
+    if (this.state.foundation.donationHistory.length > 15) {
+      this.state.foundation.donationHistory.length = 15;
+    }
+
+    const countNow = this.state.foundation.fundingCounts[pkgId];
+    const nextStatus = this.getFoundationStatus();
+    if (nextStatus.tier.level > prevLevel) {
+      window.sound.playUpgrade();
+      this.showToast(`🎉 Pembiayaan #${countNow} berhasil! Foundation naik ke Level ${nextStatus.tier.level}: ${nextStatus.tier.title}!`, 'success');
+    } else {
+      window.sound.playCash();
+      this.showToast(`${pkg.icon} ${pkg.name} berhasil dibiayai (${countNow}× total) • +${pkg.prestige.toLocaleString()} Prestise!`, 'success');
+    }
+    this.saveGame();
+    this.render();
+  },
+
   buyCollectionItem(collKey, itemId) {
     if (typeof COLLECTIONS_CATALOG === 'undefined' || !COLLECTIONS_CATALOG[collKey]) return;
     const item = COLLECTIONS_CATALOG[collKey].find(x => x.id === itemId);

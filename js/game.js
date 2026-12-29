@@ -60,6 +60,17 @@ class GameEngine {
       properties: {}, // { [id]: count }
       luxury: [],     // [ id ]
       residenceLevel: 0, // 0 = Belum membeli residence
+      foundation: {
+        founded: false,
+        name: '',
+        foundedAt: null,
+        totalDonated: 0,
+        totalFunded: 0,
+        fundingCount: 0,
+        fundingCounts: {},
+        causes: { education: 0, health: 0, environment: 0, disaster: 0 },
+        donationHistory: []
+      },
       taxes: {
         business: { unpaid: 0, deadline: null, suspended: false, totalPaidLifetime: 0, totalAutoPaidLifetime: 0 },
         property: { unpaid: 0, deadline: null, suspended: false, totalPaidLifetime: 0, totalAutoPaidLifetime: 0 },
@@ -1004,6 +1015,31 @@ class GameEngine {
         this.state = Object.assign(this.getDefaultState(), parsed);
         if (!Array.isArray(this.state.businessGroups)) {
           this.state.businessGroups = [];
+        }
+        if (!this.state.foundation || typeof this.state.foundation !== 'object') {
+          this.state.foundation = {
+            founded: false,
+            name: '',
+            foundedAt: null,
+            totalDonated: 0,
+            totalFunded: 0,
+            fundingCount: 0,
+            fundingCounts: {},
+            causes: { education: 0, health: 0, environment: 0, disaster: 0 },
+            donationHistory: []
+          };
+        } else {
+          if (typeof this.state.foundation.totalFunded !== 'number') this.state.foundation.totalFunded = 0;
+          if (typeof this.state.foundation.fundingCount !== 'number') this.state.foundation.fundingCount = 0;
+          if (!this.state.foundation.fundingCounts || typeof this.state.foundation.fundingCounts !== 'object') {
+            this.state.foundation.fundingCounts = {};
+          }
+          if (!this.state.foundation.causes || typeof this.state.foundation.causes !== 'object') {
+            this.state.foundation.causes = { education: 0, health: 0, environment: 0, disaster: 0 };
+          }
+          if (!Array.isArray(this.state.foundation.donationHistory)) {
+            this.state.foundation.donationHistory = [];
+          }
         }
         // Migrasi armada taksi legacy veh_sedan -> veh_vios
         if (Array.isArray(this.state.businesses)) {
@@ -5701,6 +5737,232 @@ Object.assign(GameEngine.prototype, {
       this.showToast(`Selamat! Anda resmi membeli Residence Level 1: ${nextTier.name}!`, 'success');
     } else {
       this.showToast(`Selamat! Tempat tinggal di-upgrade ke Level ${this.state.residenceLevel}: ${nextTier.name}!`, 'success');
+    }
+    this.saveGame();
+    this.render();
+  },
+
+  getFoundationStatus() {
+    const f = (this.state.foundation && typeof this.state.foundation === 'object')
+      ? this.state.foundation
+      : { founded: false, name: '', foundedAt: null, totalDonated: 0, causes: {}, donationHistory: [] };
+    const tiers = typeof FOUNDATION_TIERS !== 'undefined' ? FOUNDATION_TIERS : [];
+    const causes = typeof FOUNDATION_CAUSES !== 'undefined' ? FOUNDATION_CAUSES : [];
+    const totalDonated = Math.max(0, f.totalDonated || 0);
+
+    let tier = tiers[0] || { level: 1, title: 'Inisiatif Sosial', icon: '🌱', minDonation: 0, prestigeBonus: 0 };
+    let nextTier = null;
+    for (let i = 0; i < tiers.length; i++) {
+      if (totalDonated >= tiers[i].minDonation) {
+        tier = tiers[i];
+        nextTier = tiers[i + 1] || null;
+      }
+    }
+
+    let donationPrestige = 0;
+    causes.forEach(c => {
+      const amt = (f.causes && f.causes[c.id]) || 0;
+      donationPrestige += Math.floor((amt / 1000000000) * (c.prestigePerBillion || 1000));
+    });
+
+    const fundingPkgs = typeof FOUNDATION_FUNDING_PACKAGES !== 'undefined' ? FOUNDATION_FUNDING_PACKAGES : [];
+    const fundingCounts = (f.fundingCounts && typeof f.fundingCounts === 'object') ? f.fundingCounts : {};
+    let fundingPrestige = 0;
+    fundingPkgs.forEach(pkg => {
+      const cnt = fundingCounts[pkg.id] || 0;
+      fundingPrestige += cnt * (pkg.prestige || 0);
+    });
+
+    const totalPrestige = f.founded ? ((tier.prestigeBonus || 0) + donationPrestige + fundingPrestige) : 0;
+    let progressPct = 100;
+    if (nextTier) {
+      const span = Math.max(1, nextTier.minDonation - tier.minDonation);
+      progressPct = Math.min(100, Math.max(0, Math.round(((totalDonated - tier.minDonation) / span) * 100)));
+    }
+
+    return {
+      founded: !!f.founded,
+      name: f.name || (typeof FOUNDATION_CONFIG !== 'undefined' ? FOUNDATION_CONFIG.defaultName : 'Yayasan Filantropi'),
+      foundedAt: f.foundedAt,
+      totalDonated,
+      totalFunded: f.totalFunded || 0,
+      fundingCount: f.fundingCount || 0,
+      fundingCounts,
+      causes: f.causes || {},
+      donationHistory: Array.isArray(f.donationHistory) ? f.donationHistory : [],
+      tier,
+      nextTier,
+      progressPct,
+      totalPrestige
+    };
+  },
+
+  createFoundation() {
+    const cfg = typeof FOUNDATION_CONFIG !== 'undefined'
+      ? FOUNDATION_CONFIG
+      : { foundingCost: 5000000000, defaultName: 'Yayasan Filantropi Nusantara' };
+
+    if (this.state.foundation && this.state.foundation.founded) {
+      this.showToast('Anda sudah mendirikan Foundation!', 'info');
+      return;
+    }
+
+    if (this.state.cash < cfg.foundingCost) {
+      window.sound.playError();
+      this.showToast(`Uang tunai belum cukup untuk mendirikan Foundation! Butuh ${this.formatMoney(cfg.foundingCost)}.`, 'error');
+      return;
+    }
+
+    const input = document.getElementById('foundation-name-input');
+    const rawName = input ? input.value.trim() : '';
+    const finalName = rawName.length >= 3 ? rawName.slice(0, 48) : cfg.defaultName;
+
+    this.state.cash -= cfg.foundingCost;
+    this.state.foundation = {
+      founded: true,
+      name: finalName,
+      foundedAt: Date.now(),
+      totalDonated: 0,
+      totalFunded: 0,
+      fundingCount: 0,
+      fundingCounts: {},
+      causes: { education: 0, health: 0, environment: 0, disaster: 0 },
+      donationHistory: []
+    };
+
+    window.sound.playUpgrade();
+    this.showToast(`🏛️ Selamat! "${finalName}" resmi berdiri! Mulai berdonasi untuk membangun reputasi global.`, 'success');
+    this.saveGame();
+    this.render();
+  },
+
+  renameFoundation() {
+    if (!this.state.foundation || !this.state.foundation.founded) return;
+    const currentName = this.state.foundation.name || 'Yayasan Filantropi Nusantara';
+    const nextName = prompt('Masukkan nama baru untuk Foundation Anda:', currentName);
+    if (!nextName) return;
+    const cleaned = nextName.trim().slice(0, 48);
+    if (cleaned.length < 3) {
+      this.showToast('Nama Foundation minimal 3 karakter!', 'error');
+      return;
+    }
+    this.state.foundation.name = cleaned;
+    window.sound.playClick();
+    this.showToast(`Nama Foundation diubah menjadi "${cleaned}".`, 'success');
+    this.saveGame();
+    this.render();
+  },
+
+  donateToFoundation(causeId, amount) {
+    if (!this.state.foundation || !this.state.foundation.founded) {
+      window.sound.playError();
+      this.showToast('Dirikan Foundation terlebih dahulu sebelum berdonasi!', 'error');
+      return;
+    }
+    const causes = typeof FOUNDATION_CAUSES !== 'undefined' ? FOUNDATION_CAUSES : [];
+    const cause = causes.find(c => c.id === causeId);
+    if (!cause) return;
+
+    const cleanAmount = Math.floor(Number(amount) || 0);
+    if (cleanAmount <= 0) {
+      window.sound.playError();
+      this.showToast('Masukkan nominal donasi yang valid!', 'error');
+      return;
+    }
+    if (this.state.cash < cleanAmount) {
+      window.sound.playError();
+      this.showToast(`Uang tunai belum cukup untuk berdonasi ${this.formatCompact(cleanAmount)}!`, 'error');
+      return;
+    }
+
+    const prevLevel = this.getFoundationStatus().tier.level;
+
+    this.state.cash -= cleanAmount;
+    this.state.foundation.totalDonated = (this.state.foundation.totalDonated || 0) + cleanAmount;
+    if (!this.state.foundation.causes) this.state.foundation.causes = {};
+    this.state.foundation.causes[causeId] = (this.state.foundation.causes[causeId] || 0) + cleanAmount;
+    if (!Array.isArray(this.state.foundation.donationHistory)) this.state.foundation.donationHistory = [];
+    this.state.foundation.donationHistory.unshift({
+      causeId,
+      causeName: cause.name,
+      icon: cause.icon,
+      amount: cleanAmount,
+      timestamp: Date.now()
+    });
+    if (this.state.foundation.donationHistory.length > 15) {
+      this.state.foundation.donationHistory.length = 15;
+    }
+
+    const nextStatus = this.getFoundationStatus();
+    if (nextStatus.tier.level > prevLevel) {
+      window.sound.playUpgrade();
+      this.showToast(`🎉 Foundation naik ke Level ${nextStatus.tier.level}: ${nextStatus.tier.title}!`, 'success');
+    } else {
+      window.sound.playCash();
+      this.showToast(`${cause.icon} Donasi ${this.formatCompact(cleanAmount)} berhasil disalurkan ke ${cause.name}!`, 'success');
+    }
+    this.saveGame();
+    this.render();
+  },
+
+  donateFoundationCustom(causeId) {
+    const input = document.getElementById('foundation-custom-amount');
+    const amountM = parseFloat(input ? input.value : 0) || 0;
+    if (amountM <= 0) {
+      window.sound.playError();
+      this.showToast('Masukkan nominal donasi (dalam Miliar Rp)!', 'error');
+      return;
+    }
+    this.donateToFoundation(causeId, Math.round(amountM * 1000000000));
+  },
+
+  fundFoundationPackage(pkgId) {
+    if (!this.state.foundation || !this.state.foundation.founded) {
+      window.sound.playError();
+      this.showToast('Dirikan Foundation terlebih dahulu sebelum melakukan pembiayaan!', 'error');
+      return;
+    }
+    const pkgs = typeof FOUNDATION_FUNDING_PACKAGES !== 'undefined' ? FOUNDATION_FUNDING_PACKAGES : [];
+    const pkg = pkgs.find(p => p.id === pkgId);
+    if (!pkg) return;
+
+    if (this.state.cash < pkg.cost) {
+      window.sound.playError();
+      this.showToast(`Uang tunai belum cukup untuk ${pkg.name}! Butuh ${this.formatCompact(pkg.cost)}.`, 'error');
+      return;
+    }
+
+    const prevLevel = this.getFoundationStatus().tier.level;
+
+    this.state.cash -= pkg.cost;
+    this.state.foundation.totalDonated = (this.state.foundation.totalDonated || 0) + pkg.cost;
+    this.state.foundation.totalFunded = (this.state.foundation.totalFunded || 0) + pkg.cost;
+    this.state.foundation.fundingCount = (this.state.foundation.fundingCount || 0) + 1;
+    if (!this.state.foundation.fundingCounts || typeof this.state.foundation.fundingCounts !== 'object') {
+      this.state.foundation.fundingCounts = {};
+    }
+    this.state.foundation.fundingCounts[pkgId] = (this.state.foundation.fundingCounts[pkgId] || 0) + 1;
+
+    if (!Array.isArray(this.state.foundation.donationHistory)) this.state.foundation.donationHistory = [];
+    this.state.foundation.donationHistory.unshift({
+      causeId: pkg.id,
+      causeName: `Pembiayaan: ${pkg.name}`,
+      icon: pkg.icon,
+      amount: pkg.cost,
+      timestamp: Date.now()
+    });
+    if (this.state.foundation.donationHistory.length > 15) {
+      this.state.foundation.donationHistory.length = 15;
+    }
+
+    const countNow = this.state.foundation.fundingCounts[pkgId];
+    const nextStatus = this.getFoundationStatus();
+    if (nextStatus.tier.level > prevLevel) {
+      window.sound.playUpgrade();
+      this.showToast(`🎉 Pembiayaan #${countNow} berhasil! Foundation naik ke Level ${nextStatus.tier.level}: ${nextStatus.tier.title}!`, 'success');
+    } else {
+      window.sound.playCash();
+      this.showToast(`${pkg.icon} ${pkg.name} berhasil dibiayai (${countNow}× total) • +${pkg.prestige.toLocaleString()} Prestise!`, 'success');
     }
     this.saveGame();
     this.render();
@@ -12029,6 +12291,11 @@ Object.assign(GameEngine.prototype, {
     this.renderLuxury();
   },
 
+  openLuxuryFoundation() {
+    this.luxurySubView = { type: 'foundation' };
+    this.renderLuxury();
+  },
+
   openLuxuryCollection(collKey) {
     this.luxurySubView = { type: 'collection', collKey };
     this.renderLuxury();
@@ -12063,8 +12330,10 @@ Object.assign(GameEngine.prototype, {
     const jewelsCount = (colls.jewels || []).length;
     const stampsCount = (colls.stamps || []).length;
 
-    // Calculate total prestige from all luxury & collections & residence
-    let totalPrestige = resTier ? (resTier.prestige || 0) : 0;
+    const fndStatus = this.getFoundationStatus();
+
+    // Calculate total prestige from all luxury & collections & residence & foundation
+    let totalPrestige = (resTier ? (resTier.prestige || 0) : 0) + (fndStatus.totalPrestige || 0);
     owned.forEach(x => totalPrestige += (x.prestige || 0));
     if (typeof COLLECTIONS_CATALOG !== 'undefined') {
       Object.entries(colls).forEach(([k, arr]) => {
@@ -12203,11 +12472,36 @@ Object.assign(GameEngine.prototype, {
         </div>
       </div>
 
+      <!-- 4b. Foundation (Yayasan Filantropi) -->
+      <div onclick="game.openLuxuryFoundation()" class="btn-press relative rounded-2xl p-4 bg-gradient-to-r from-indigo-950/90 via-slate-900/95 to-emerald-950/80 border ${fndStatus.founded ? 'border-emerald-400/40' : 'border-indigo-400/35'} flex items-center justify-between gap-3 cursor-pointer shadow-lg hover:border-emerald-400/60 transition">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-2xl shrink-0">
+            ${fndStatus.founded ? fndStatus.tier.icon : '🏛️'}
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-black text-white text-sm truncate">${fndStatus.founded ? fndStatus.name : 'Foundation'}</span>
+              <span class="px-1.5 py-0.5 rounded-md text-[9px] font-black ${fndStatus.founded ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'}">
+                ${fndStatus.founded ? `Lvl ${fndStatus.tier.level}` : 'Belum Dibuat'}
+              </span>
+            </div>
+            <div class="text-[11px] text-slate-300 mt-0.5">
+              ${fndStatus.founded
+                ? `Total Donasi: ${this.formatCompact(fndStatus.totalDonated)} • ⭐ +${fndStatus.totalPrestige.toLocaleString()}`
+                : 'Dirikan yayasan filantropi & bangun warisan sosial'}
+            </div>
+          </div>
+        </div>
+        <span class="text-xs font-black ${fndStatus.founded ? 'text-emerald-400' : 'text-indigo-300'} shrink-0">
+          ${fndStatus.founded ? 'Kelola →' : 'Buat →'}
+        </span>
+      </div>
+
       <!-- 5. Collections (2-Column Grid of 6 Categories) -->
       <div class="space-y-2 pt-1">
         <div class="flex items-center justify-between">
           <h2 class="text-base font-black text-white">Collections</h2>
-          <span class="text-[11px] text-slate-400 font-semibold">${coinsCount + paintingsCount + uniqueCount + retroCount + jewelsCount + stampsCount} of 105 total</span>
+          <span class="text-[11px] text-slate-400 font-semibold">${coinsCount + paintingsCount + uniqueCount + retroCount + jewelsCount + stampsCount} of 107 total</span>
         </div>
 
         <div class="grid grid-cols-2 gap-3">
@@ -12253,7 +12547,7 @@ Object.assign(GameEngine.prototype, {
               👑
             </div>
             <div class="font-bold text-white text-sm">Jewels</div>
-            <div class="text-xs text-slate-400 font-medium mt-0.5">${jewelsCount} of 20</div>
+            <div class="text-xs text-slate-400 font-medium mt-0.5">${jewelsCount} of 22</div>
           </div>
 
           <!-- Stamps -->
@@ -12542,6 +12836,205 @@ Object.assign(GameEngine.prototype, {
           </div>
         </div>
       `;
+
+      container.innerHTML = html;
+      return;
+    }
+
+    // 3b. Foundation (Yayasan Filantropi) Sub-View
+    if (sub.type === 'foundation') {
+      const cfg = typeof FOUNDATION_CONFIG !== 'undefined'
+        ? FOUNDATION_CONFIG
+        : { foundingCost: 5000000000, defaultName: 'Yayasan Filantropi Nusantara' };
+      const causes = typeof FOUNDATION_CAUSES !== 'undefined' ? FOUNDATION_CAUSES : [];
+      const tiers = typeof FOUNDATION_TIERS !== 'undefined' ? FOUNDATION_TIERS : [];
+      const fnd = this.getFoundationStatus();
+
+      let html = renderSubHeader(
+        'Foundation (Yayasan)',
+        fnd.founded ? `Level ${fnd.tier.level}: ${fnd.tier.title}` : 'Belum Didirikan'
+      );
+
+      if (!fnd.founded) {
+        const canAfford = this.state.cash >= cfg.foundingCost;
+        html += `
+          <div class="glass-panel p-5 rounded-3xl border border-indigo-400/35 space-y-4 mt-3">
+            <div class="text-center space-y-2">
+              <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500/25 to-emerald-500/20 border border-indigo-400/40 mx-auto flex items-center justify-center text-4xl shadow-lg">
+                🏛️
+              </div>
+              <h3 class="text-lg font-black text-white">Dirikan Foundation Anda</h3>
+              <p class="text-xs text-slate-300 leading-relaxed">
+                Bangun yayasan filantropi pribadi untuk menyalurkan kekayaan ke pendidikan, kesehatan, lingkungan, dan bantuan kemanusiaan serta meraih prestise tinggi.
+              </p>
+            </div>
+
+            <div class="space-y-1.5 text-xs">
+              <label for="foundation-name-input" class="font-bold text-slate-200 block">Nama Foundation:</label>
+              <input id="foundation-name-input" type="text" maxlength="48" placeholder="${cfg.defaultName}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold text-xs focus:outline-none focus:border-emerald-400">
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs">
+              <div class="flex justify-between">
+                <span class="text-slate-400">Biaya Pendirian & Legalitas:</span>
+                <span class="font-mono font-black text-amber-300">${this.formatMoney(cfg.foundingCost)}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-400">Bonus Prestise Awal:</span>
+                <span class="font-bold text-emerald-400">⭐ +${((tiers[0] && tiers[0].prestigeBonus) || 10000).toLocaleString()}</span>
+              </div>
+            </div>
+
+            <button onclick="game.createFoundation()" class="btn-press w-full py-3 rounded-2xl font-black text-xs transition ${
+              canAfford
+                ? 'bg-gradient-to-r from-indigo-500 to-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 hover:brightness-110'
+                : 'bg-slate-800 text-slate-400 border border-slate-700'
+            }">
+              ${canAfford ? `🏛️ Buat Foundation (${this.formatCompact(cfg.foundingCost)})` : `Dana Belum Cukup (${this.formatCompact(cfg.foundingCost)})`}
+            </button>
+          </div>
+        `;
+      } else {
+        const causesHtml = causes.map(c => {
+          const donated = fnd.causes[c.id] || 0;
+          return `
+            <div class="glass-panel p-3.5 rounded-2xl border border-slate-800 space-y-2.5 text-xs">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="text-2xl shrink-0">${c.icon}</span>
+                  <div class="min-w-0">
+                    <h4 class="font-bold text-white text-xs">${c.name}</h4>
+                    <p class="text-[10px] text-slate-400 leading-snug">${c.desc}</p>
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-[10px] text-slate-400">Tersalurkan</div>
+                  <div class="font-mono font-bold text-emerald-400">${this.formatCompact(donated)}</div>
+                </div>
+              </div>
+              <div class="grid grid-cols-4 gap-1.5">
+                <button onclick="game.donateToFoundation('${c.id}', 1000000000)" class="btn-press py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700 font-bold text-[10px]">1 M</button>
+                <button onclick="game.donateToFoundation('${c.id}', 10000000000)" class="btn-press py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700 font-bold text-[10px]">10 M</button>
+                <button onclick="game.donateToFoundation('${c.id}', 100000000000)" class="btn-press py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 border border-slate-700 font-bold text-[10px]">100 M</button>
+                <button onclick="game.donateToFoundation('${c.id}', 1000000000000)" class="btn-press py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-500/40 font-black text-[10px]">1 T</button>
+              </div>
+              <button onclick="game.donateFoundationCustom('${c.id}')" class="btn-press w-full py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-indigo-300 font-bold text-[10px]">
+                Salurkan Nominal Kustom di Atas
+              </button>
+            </div>
+          `;
+        }).join('');
+
+        const historyHtml = fnd.donationHistory.length > 0
+          ? fnd.donationHistory.slice(0, 8).map(h => `
+              <div class="flex items-center justify-between py-1.5 border-b border-slate-800/70 last:border-0 text-[11px]">
+                <span class="text-slate-200 truncate pr-2">${h.icon || '💝'} ${h.causeName}</span>
+                <span class="font-mono font-bold text-emerald-400 shrink-0">${this.formatCompact(h.amount)}</span>
+              </div>
+            `).join('')
+          : '<div class="text-[11px] text-slate-500 text-center py-2">Belum ada riwayat donasi.</div>';
+
+        html += `
+          <div class="glass-panel p-4 rounded-2xl border border-emerald-400/35 bg-gradient-to-br from-indigo-950/60 via-slate-900 to-emerald-950/40 space-y-3 mt-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-3xl shrink-0">${fnd.tier.icon}</span>
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase text-indigo-300">Level ${fnd.tier.level} • ${fnd.tier.title}</div>
+                  <h3 class="font-black text-white text-sm leading-snug break-words">${fnd.name}</h3>
+                </div>
+              </div>
+              <button onclick="game.renameFoundation()" class="btn-press px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-bold shrink-0">
+                ✏️ Ubah
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
+                <div class="text-[10px] text-slate-400">Total Donasi</div>
+                <div class="font-mono font-black text-white">${this.formatCompact(fnd.totalDonated)}</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
+                <div class="text-[10px] text-slate-400">Total Prestise</div>
+                <div class="font-mono font-black text-amber-400">⭐ +${fnd.totalPrestige.toLocaleString()}</div>
+              </div>
+            </div>
+
+            ${fnd.nextTier ? `
+              <div class="space-y-1 text-[11px]">
+                <div class="flex justify-between">
+                  <span class="text-slate-400">Menuju Level ${fnd.nextTier.level}: ${fnd.nextTier.title}</span>
+                  <span class="font-mono font-bold text-emerald-400">${fnd.progressPct}%</span>
+                </div>
+                <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div class="h-full bg-gradient-to-r from-indigo-400 to-emerald-400 transition-all" style="width: ${fnd.progressPct}%"></div>
+                </div>
+                <div class="text-[10px] text-slate-400">Target: ${this.formatMoney(fnd.nextTier.minDonation)}</div>
+              </div>
+            ` : `
+              <div class="text-center text-xs font-bold text-amber-300 py-1">
+                👑 Level Tertinggi Tercapai! Warisan kemanusiaan abadi.
+              </div>
+            `}
+          </div>
+
+          ${(typeof FOUNDATION_FUNDING_PACKAGES !== 'undefined' ? FOUNDATION_FUNDING_PACKAGES : []).length > 0 ? `
+          <div class="space-y-2.5 mt-3">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs uppercase font-extrabold text-indigo-300 tracking-wider">Pembiayaan Berulang</h4>
+              <span class="text-[10px] text-slate-400 font-mono font-bold">${fnd.fundingCount}× • ${this.formatCompact(fnd.totalFunded)}</span>
+            </div>
+            ${(typeof FOUNDATION_FUNDING_PACKAGES !== 'undefined' ? FOUNDATION_FUNDING_PACKAGES : []).map(pkg => {
+              const times = (fnd.fundingCounts && fnd.fundingCounts[pkg.id]) || 0;
+              const canAffordPkg = this.state.cash >= pkg.cost;
+              return `
+                <div class="glass-panel p-3.5 rounded-2xl border border-indigo-500/30 space-y-2 text-xs">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <span class="text-2xl shrink-0">${pkg.icon}</span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <h4 class="font-bold text-white text-xs">${pkg.name}</h4>
+                          <span class="px-1.5 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-[9px] font-black">Dibiayai: ${times}×</span>
+                        </div>
+                        <p class="text-[10px] text-slate-400 leading-snug mt-0.5">${pkg.desc}</p>
+                      </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="text-[10px] text-amber-400 font-bold">⭐ +${pkg.prestige.toLocaleString()}</div>
+                      <div class="font-mono font-black text-white">${this.formatCompact(pkg.cost)}</div>
+                    </div>
+                  </div>
+                  <button onclick="game.fundFoundationPackage('${pkg.id}')" class="btn-press w-full py-2 rounded-xl font-black text-xs transition ${
+                    canAffordPkg
+                      ? 'bg-gradient-to-r from-indigo-500 to-emerald-400 text-slate-950 shadow-md shadow-indigo-500/20 hover:brightness-110'
+                      : 'bg-slate-800 text-slate-400 border border-slate-700'
+                  }">
+                    ${times > 0 ? `🔁 Biayai Lagi (${this.formatCompact(pkg.cost)})` : `💳 Biayai (${this.formatCompact(pkg.cost)})`}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          ` : ''}
+
+          <div class="mt-3 p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center gap-2 text-xs">
+            <span class="text-slate-400 shrink-0 text-[11px]">Nominal Kustom:</span>
+            <input id="foundation-custom-amount" type="number" min="0" step="any" placeholder="Mis. 50 (Miliar)" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono font-bold text-xs focus:outline-none focus:border-emerald-400">
+            <span class="text-emerald-400 font-bold text-[11px] shrink-0">M</span>
+          </div>
+
+          <div class="space-y-2.5 mt-3">
+            <h4 class="text-xs uppercase font-extrabold text-slate-400 tracking-wider">Program Donasi</h4>
+            ${causesHtml}
+          </div>
+
+          <div class="glass-panel p-3.5 rounded-2xl border border-slate-800 mt-3 space-y-1">
+            <h4 class="text-xs uppercase font-extrabold text-slate-400 tracking-wider mb-1.5">Riwayat Donasi Terbaru</h4>
+            ${historyHtml}
+          </div>
+        `;
+      }
 
       container.innerHTML = html;
       return;
